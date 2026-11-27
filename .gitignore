@@ -10,9 +10,10 @@ dist/
 .env.local
 .env*.local
 
-# Rust / CosmWasm
+# Rust / Soroban
 target/
 *.wasm
+test_snapshots/
 
 # OS
 .DS_Store
