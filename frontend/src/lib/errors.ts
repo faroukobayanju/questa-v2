@@ -373,7 +373,11 @@ const CODE_MESSAGES: Partial<Record<AppErrorCode, string>> = {
  */
 export function toastMessage(err: unknown): string {
   if (isAppError(err)) {
-    return CODE_MESSAGES[err.code] ?? err.userMessage;
+    return (
+      err.userMessage ||
+      CODE_MESSAGES[err.code] ||
+      "Something went wrong. Please try again."
+    );
   }
   if (err instanceof Error) {
     // Never surface stack traces or SDK internals
