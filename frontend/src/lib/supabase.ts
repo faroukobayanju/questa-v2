@@ -1,49 +1,174 @@
-import { createClient } from "@supabase/supabase-js";
+import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 
-// ── Client ────────────────────────────────────────────────────────────────────
-const url  = process.env.NEXT_PUBLIC_SUPABASE_URL  ?? "";
-const anon = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ?? "";
+// ── Domain types (QUESTA v2) ──────────────────────────────────────────────────
 
-export const supabase = createClient(url, anon);
+export type CampaignCategory = "social" | "hackathon" | "contest" | "irl";
+
+export type QuestType =
+  | "post_original"
+  | "like_repost"
+  | "follow"
+  | "quote_tweet";
+
+export type EntryCriteria = "none" | "min_xlm";
+
+export type PayoutMode = "equal_verified" | "ranked_tiers" | "lucky_draw";
+
+export type PrizeTier = {
+  rank: number;
+  label: string;
+  pct: number;
+};
+
+export type RubricItem = {
+  name: string;
+  weight: number;
+  description: string;
+};
 
 // ── Row types ─────────────────────────────────────────────────────────────────
 
 export type ProfileRow = {
+  privy_user_id: string | null;
   wallet_address: string;
-  display_name:   string | null;
-  avatar_url:     string | null;   // base64 data URI or remote URL
-  twitter:        string | null;
-  discord:        string | null;
-  telegram:       string | null;
-  updated_at:     string;
+  email: string | null;
+  display_name: string | null;
+  avatar_url: string | null;
+  twitter: string | null;
+  updated_at: string;
+};
+
+export type CampaignRow = {
+  campaign_id: number;
+  creator_wallet: string;
+  org_name: string | null;
+  category: CampaignCategory;
+  title: string;
+  description: string | null;
+  quest_type: QuestType;
+  entry_criteria: EntryCriteria;
+  min_xlm: number | null;
+  required_hashtags: string | null;
+  tag_accounts: string | null;
+  target_tweet_url: string | null;
+  follow_handle: string | null;
+  rubric: RubricItem[] | null;
+  payout_mode: PayoutMode;
+  prize_tiers: PrizeTier[] | null;
+  num_winners: number | null;
+  checkin_code_hash: string | null;
+  irl_location: string | null;
+  require_photo: boolean;
+  knowledge_base: string | null;
+  create_tx_hash: string | null;
+  distribute_tx_hash: string | null;
+  created_at: string;
 };
 
 export type SubmissionRow = {
-  id:             number;
-  campaign_id:    number;
+  id: number;
+  campaign_id: number;
   wallet_address: string;
-  post_url:       string;
-  post_text:      string | null;   // raw post text; used for near-duplicate sybil detection
-  tx_hash:        string | null;
-  verified:       boolean;
-  submitted_at:   string;
+  proof_type: string;
+  post_url: string | null;
+  post_text: string | null;
+  repo_url: string | null;
+  demo_url: string | null;
+  pitch_text: string | null;
+  photo_url: string | null;
+  photo_hash: string | null;
+  checkin_verified: boolean;
+  fetched_evidence: Record<string, unknown> | null;
+  tx_hash: string | null;
+  verified: boolean;
+  submitted_at: string;
 };
 
-/** SubmissionRow extended with agent verdict columns (added by 001_agent_tables migration) */
 export type SubmissionWithVerdict = SubmissionRow & {
-  agent_verdict:    string | null;
-  agent_score:      number | null;
-  agent_flags:      string[] | null;
-  agent_reasoning:  string | null;
-  agent_action_id:  string | null;
+  agent_verdict: string | null;
+  agent_score: number | null;
+  rubric_scores: Record<string, number> | null;
+  agent_flags: string[] | null;
+  agent_reasoning: string | null;
+  agent_action_id: string | null;
   creator_override: string | null;
+  override_rank: number | null;
+  payout_stroops: number | null;
 };
+
+// ── Clients ───────────────────────────────────────────────────────────────────
+
+let _anonClient: SupabaseClient | null = null;
+let _serverClient: SupabaseClient | null = null;
+
+function getSupabaseUrl(): string {
+  return process.env.NEXT_PUBLIC_SUPABASE_URL ?? process.env.SUPABASE_URL ?? "";
+}
+
+/** Lazy public/anon Supabase client (safe to import in SSR/tests without env vars). */
+export function getSupabaseAnon(): SupabaseClient {
+  if (_anonClient) return _anonClient;
+  const url = getSupabaseUrl();
+  const anon = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ?? "";
+  if (!url || !anon) {
+    throw new Error(
+      "Missing NEXT_PUBLIC_SUPABASE_URL or NEXT_PUBLIC_SUPABASE_ANON_KEY",
+    );
+  }
+  _anonClient = createClient(url, anon);
+  return _anonClient;
+}
+
+/**
+ * Browser-safe lazy proxy over the anon Supabase client.
+ * Defers client instantiation until a property (e.g. `.from()`) is accessed.
+ */
+export const supabase: SupabaseClient = new Proxy({} as SupabaseClient, {
+  get(_target, prop, receiver) {
+    const client = getSupabaseAnon();
+    const value = Reflect.get(client, prop, client);
+    return typeof value === "function" ? value.bind(client) : value;
+  },
+});
+
+/**
+ * Server-only Supabase client authenticated with SUPABASE_SERVICE_ROLE_KEY.
+ * Bypasses RLS for trusted API route writes and `campaign_secrets` reads.
+ */
+export function getSupabaseServer(): SupabaseClient {
+  if (typeof window !== "undefined") {
+    throw new Error("getSupabaseServer() must only be called on the server");
+  }
+  if (_serverClient) return _serverClient;
+
+  const url = getSupabaseUrl();
+  const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY ?? "";
+  if (!url || !serviceKey) {
+    throw new Error(
+      "Missing NEXT_PUBLIC_SUPABASE_URL or SUPABASE_SERVICE_ROLE_KEY",
+    );
+  }
+
+  _serverClient = createClient(url, serviceKey, {
+    auth: { persistSession: false, autoRefreshToken: false },
+  });
+  return _serverClient;
+}
+
+function getReadClient(): SupabaseClient {
+  if (typeof window === "undefined" && process.env.SUPABASE_SERVICE_ROLE_KEY) {
+    return getSupabaseServer();
+  }
+  return getSupabaseAnon();
+}
 
 // ── Profile helpers ───────────────────────────────────────────────────────────
 
-/** Fetch a single profile. Returns null if not found. */
-export async function getProfile(walletAddress: string): Promise<ProfileRow | null> {
-  const { data, error } = await supabase
+/** Fetch a single profile by Stellar wallet address. Returns null if not found. */
+export async function getProfile(
+  walletAddress: string,
+): Promise<ProfileRow | null> {
+  const { data, error } = await getReadClient()
     .from("profiles")
     .select("*")
     .eq("wallet_address", walletAddress)
@@ -56,29 +181,16 @@ export async function getProfile(walletAddress: string): Promise<ProfileRow | nu
   return data as ProfileRow | null;
 }
 
-/** Upsert (insert or update) a profile row. */
-export async function upsertProfile(
-  profile: Omit<ProfileRow, "updated_at">,
-): Promise<void> {
-  const { error } = await supabase
-    .from("profiles")
-    .upsert({ ...profile, updated_at: new Date().toISOString() });
-
-  if (error) {
-    throw new Error(error.message);
-  }
-}
-
 /**
- * Batch-fetch display names for a list of wallet addresses.
- * Returns a map: { [walletAddress]: displayName | null }
+ * Batch-fetch display names for a list of Stellar wallet addresses.
+ * Returns a map: { [walletAddress]: displayName | null }.
  */
 export async function getDisplayNames(
   addresses: string[],
 ): Promise<Record<string, string | null>> {
   if (addresses.length === 0) return {};
 
-  const { data, error } = await supabase
+  const { data, error } = await getReadClient()
     .from("profiles")
     .select("wallet_address, display_name")
     .in("wallet_address", addresses);
@@ -87,145 +199,95 @@ export async function getDisplayNames(
 
   return Object.fromEntries(
     (data as { wallet_address: string; display_name: string | null }[]).map(
-      r => [r.wallet_address, r.display_name],
+      (r) => [r.wallet_address, r.display_name],
     ),
   );
 }
 
-// ── Submission helpers ────────────────────────────────────────────────────────
+// ── Campaign helpers ──────────────────────────────────────────────────────────
 
-/**
- * Record a verified submission after a successful SubmitContent on-chain tx.
- * Uses upsert so re-submission attempts are idempotent.
- */
-export async function recordSubmission(submission: {
-  campaign_id:    number;
-  wallet_address: string;
-  post_url:       string;
-  tx_hash?:       string;
-  verified?:      boolean;
-}): Promise<void> {
-  const { error } = await supabase
-    .from("submissions")
-    .upsert({
-      campaign_id:    submission.campaign_id,
-      wallet_address: submission.wallet_address,
-      post_url:       submission.post_url,
-      tx_hash:        submission.tx_hash ?? null,
-      verified:       submission.verified ?? true,
-    });
+/** Fetch v2 campaigns, optionally filtered by category or creator wallet. */
+export async function getCampaigns(opts?: {
+  category?: CampaignCategory;
+  creatorWallet?: string;
+  limit?: number;
+}): Promise<CampaignRow[]> {
+  let query = getReadClient()
+    .from("campaigns")
+    .select("*")
+    .order("created_at", { ascending: false });
 
-  if (error) {
-    console.warn("[supabase] recordSubmission error:", error.message);
-    // Non-fatal: on-chain state is the source of truth
+  if (opts?.category) {
+    query = query.eq("category", opts.category);
   }
+  if (opts?.creatorWallet) {
+    query = query.eq("creator_wallet", opts.creatorWallet);
+  }
+  if (opts?.limit) {
+    query = query.limit(opts.limit);
+  }
+
+  const { data, error } = await query;
+  if (error || !data) {
+    if (error) console.warn("[supabase] getCampaigns error:", error.message);
+    return [];
+  }
+  return data as CampaignRow[];
 }
 
-/**
- * Check whether a wallet has a submission for a given campaign.
- * Returns the row or null.
- */
-export async function getSubmission(
-  campaignId:    number,
-  walletAddress: string,
-): Promise<SubmissionRow | null> {
-  const { data, error } = await supabase
-    .from("submissions")
+/** Fetch a single v2 campaign by numeric ID. Returns null if not found. */
+export async function getCampaign(
+  campaignId: number,
+): Promise<CampaignRow | null> {
+  const { data, error } = await getReadClient()
+    .from("campaigns")
     .select("*")
-    .eq("campaign_id",    campaignId)
-    .eq("wallet_address", walletAddress)
+    .eq("campaign_id", campaignId)
     .maybeSingle();
 
-  if (error) return null;
-  return data as SubmissionRow | null;
+  if (error) {
+    console.warn("[supabase] getCampaign error:", error.message);
+    return null;
+  }
+  return data as CampaignRow | null;
 }
 
-/**
- * Fetch all submissions for a given wallet address (across all campaigns).
- * Used by the Joined tab to show which quests this wallet has participated in.
- */
-export async function getWalletSubmissions(
-  walletAddress: string,
-): Promise<SubmissionRow[]> {
-  const { data, error } = await supabase
-    .from("submissions")
-    .select("*")
-    .eq("wallet_address", walletAddress)
-    .order("submitted_at", { ascending: false });
-  if (error || !data) return [];
-  return data as SubmissionRow[];
-}
+// ── Submission helpers ────────────────────────────────────────────────────────
 
-/**
- * Fetch all submissions for a campaign (for creator's admin view).
- */
+/** Fetch all submissions (including AI verdicts and payouts) for a campaign. */
 export async function getCampaignSubmissions(
   campaignId: number,
-): Promise<SubmissionRow[]> {
-  const { data, error } = await supabase
+): Promise<SubmissionWithVerdict[]> {
+  const { data, error } = await getReadClient()
     .from("submissions")
     .select("*")
     .eq("campaign_id", campaignId)
     .order("submitted_at", { ascending: true });
 
-  if (error || !data) return [];
-  return data as SubmissionRow[];
+  if (error || !data) {
+    if (error) {
+      console.warn("[supabase] getCampaignSubmissions error:", error.message);
+    }
+    return [];
+  }
+  return data as SubmissionWithVerdict[];
 }
 
-// ── Campaign metadata ─────────────────────────────────────────────────────────
-
-export type QuestType     = "post_original" | "like_repost" | "follow" | "quote_tweet";
-export type EntryCriteria = "none" | "min_inj" | "nft_holder";
-
-export type CampaignMetadataRow = {
-  campaign_id:       number;
-  quest_type:        QuestType;
-  entry_criteria:    EntryCriteria;
-  min_inj:           number | null;
-  nft_contract:      string | null;
-  min_followers:     number | null;
-  target_tweet_url:  string | null;
-  follow_handle:     string | null;
-  required_hashtags: string | null;
-  tag_accounts:      string | null;
-  created_at:        string;
-};
-
-/** Upsert campaign metadata after a successful on-chain campaign creation. */
-export async function saveCampaignMetadata(
-  meta: Omit<CampaignMetadataRow, "created_at">,
-): Promise<void> {
-  const { error } = await supabase.from("campaign_metadata").upsert(meta);
-  if (error) console.warn("[supabase] saveCampaignMetadata:", error.message);
-}
-
-/** Fetch metadata for a single campaign. Returns null if not found. */
-export async function getCampaignMetadata(
-  campaignId: number,
-): Promise<CampaignMetadataRow | null> {
-  const { data, error } = await supabase
-    .from("campaign_metadata")
+/** Fetch all submissions for a given Stellar wallet address across campaigns. */
+export async function getWalletSubmissions(
+  walletAddress: string,
+): Promise<SubmissionWithVerdict[]> {
+  const { data, error } = await getReadClient()
+    .from("submissions")
     .select("*")
-    .eq("campaign_id", campaignId)
-    .maybeSingle();
-  if (error) return null;
-  return data as CampaignMetadataRow | null;
-}
+    .eq("wallet_address", walletAddress)
+    .order("submitted_at", { ascending: false });
 
-/**
- * Batch-fetch metadata for multiple campaigns.
- * Returns a map { [campaignId]: CampaignMetadataRow }.
- */
-export async function getCampaignMetadataBatch(
-  campaignIds: number[],
-): Promise<Record<number, CampaignMetadataRow>> {
-  if (campaignIds.length === 0) return {};
-  const { data, error } = await supabase
-    .from("campaign_metadata")
-    .select("*")
-    .in("campaign_id", campaignIds);
-  if (error || !data) return {};
-  return Object.fromEntries(
-    (data as CampaignMetadataRow[]).map(r => [r.campaign_id, r]),
-  );
+  if (error || !data) {
+    if (error) {
+      console.warn("[supabase] getWalletSubmissions error:", error.message);
+    }
+    return [];
+  }
+  return data as SubmissionWithVerdict[];
 }
