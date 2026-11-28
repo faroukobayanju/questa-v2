@@ -88,19 +88,34 @@ function StellarWalletSync() {
               ? created.wallet.address
               : null;
 
-          if (createdAddr) {
-            address = createdAddr;
-            if (!cancelled) {
-              useAuthStore
-                .getState()
-                .setAuthState({ stellarAddress: createdAddr });
+          if (!createdAddr) {
+            creatingForUserRef.current = null;
+            if (
+              useAuthStore.getState().privyUserId === user!.id &&
+              !activatingKeyRef.current
+            ) {
+              useAuthStore.getState().setAuthState({ activating: false });
             }
+            return;
+          }
+
+          address = createdAddr;
+          if (useAuthStore.getState().privyUserId === user!.id) {
+            useAuthStore.getState().setAuthState({
+              stellarAddress: createdAddr,
+              ...(cancelled && !activatingKeyRef.current
+                ? { activating: false }
+                : {}),
+            });
           }
         } catch (err) {
           console.warn("[StellarWalletSync] createWallet failed:", err);
           // Allow retry on next render if user still lacks a wallet
           creatingForUserRef.current = null;
-          if (!cancelled) {
+          if (
+            useAuthStore.getState().privyUserId === user!.id &&
+            !activatingKeyRef.current
+          ) {
             useAuthStore.getState().setAuthState({ activating: false });
           }
           return;
@@ -128,7 +143,9 @@ function StellarWalletSync() {
           if (activatingKeyRef.current === activationKey) {
             activatingKeyRef.current = null;
           }
-          useAuthStore.getState().setAuthState({ activating: false });
+          if (!cancelled) {
+            useAuthStore.getState().setAuthState({ activating: false });
+          }
           return;
         }
 

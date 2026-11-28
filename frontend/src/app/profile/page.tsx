@@ -377,6 +377,7 @@ function ProfileContent() {
 
   const maxSendableXlm =
     balanceXlm !== null ? Math.max(0, balanceXlm - BASE_RESERVE_XLM) : 0;
+  const flooredMaxSendableXlm = Math.floor(maxSendableXlm * 1e4) / 1e4;
 
   const handleSendXlm = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -402,7 +403,7 @@ function ProfileContent() {
     }
     if (balanceXlm === null || amt > maxSendableXlm) {
       setSendError(
-        `Amount exceeds your sendable balance (${maxSendableXlm.toFixed(4)} XLM, keeping ${BASE_RESERVE_XLM} XLM base reserve).`,
+        `Amount exceeds your sendable balance (${flooredMaxSendableXlm.toFixed(4)} XLM, keeping ${BASE_RESERVE_XLM} XLM base reserve).`,
       );
       return;
     }
@@ -927,12 +928,16 @@ function ProfileContent() {
                             <button
                               type="button"
                               onClick={() =>
-                                setSendAmount(maxSendableXlm > 0 ? maxSendableXlm.toFixed(4) : "")
+                                setSendAmount(
+                                  flooredMaxSendableXlm > 0
+                                    ? flooredMaxSendableXlm.toFixed(4)
+                                    : "",
+                                )
                               }
                               className="text-[11px] font-medium hover:underline cursor-pointer"
                               style={{ color: "#B9752B" }}
                             >
-                              Max: {maxSendableXlm.toFixed(2)} XLM
+                              Max: {(Math.floor(maxSendableXlm * 1e2) / 1e2).toFixed(2)} XLM
                             </button>
                           </div>
                           <input
