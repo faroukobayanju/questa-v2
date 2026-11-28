@@ -456,23 +456,19 @@ Evaluate this submission and return ONLY JSON:
 
       if (hasHardReject) {
         decision = "reject";
-        rejected++;
       } else if (!llmOut.fulfills || llmOut.quality_score < config.quality_threshold) {
         decision = "reject";
-        rejected++;
       } else if (
         llmOut.quality_score < config.quality_threshold + 15 ||
         allFlags.length > 0
       ) {
         decision = "flag_for_human";
-        flagged++;
       } else {
         decision = "approve";
-        approved++;
       }
 
-      // 5. Persist verdict + evidence to Supabase
-      await supabase
+      // 5. Persist verdict + evidence to Supabase (throw on DB error so catch calls failAction)
+      const { error: updateErr } = await supabase
         .from("submissions")
         .update({
           agent_verdict: decision,
@@ -486,11 +482,19 @@ Evaluate this submission and return ONLY JSON:
         })
         .eq("id", sub.id);
 
+      if (updateErr) {
+        throw new Error(`Failed to persist submission verdict: ${updateErr.message}`);
+      }
+
       await confirmAction(actionId, {
         reasoning: llmOut.reasoning,
         decision,
         confidence: llmOut.quality_score,
       });
+
+      if (decision === "approve") approved++;
+      else if (decision === "flag_for_human") flagged++;
+      else rejected++;
 
       log.info("Submission verified", {
         campaignId,

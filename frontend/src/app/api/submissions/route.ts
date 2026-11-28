@@ -18,7 +18,7 @@
  *     `agent_config.auto_verify === true` (direct server call, no HTTP loopback)
  */
 import crypto from "crypto";
-import { NextRequest, NextResponse } from "next/server";
+import { after, NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import {
   hashCheckinCode,
@@ -307,6 +307,13 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    if (existingSub) {
+      return NextResponse.json(
+        { error: "You have already submitted an entry for this campaign." },
+        { status: 409 },
+      );
+    }
+
     if (onChain) {
       const now = Math.floor(Date.now() / 1000);
       if (onChain.status !== "Active") {
@@ -321,7 +328,7 @@ export async function POST(req: NextRequest) {
           { status: 409 },
         );
       }
-      if (!existingSub && (totalSubsCount ?? 0) >= onChain.max_participants) {
+      if ((totalSubsCount ?? 0) >= onChain.max_participants) {
         return NextResponse.json(
           { error: "Campaign has reached its maximum number of participants." },
           { status: 409 },
@@ -414,38 +421,41 @@ export async function POST(req: NextRequest) {
       }
     }
 
-    // 7. Upsert submission row
-    const { data: submission, error: upsertErr } = await supabase
+    // 7. Insert submission row (reject concurrent duplicate via unique constraint)
+    const { data: submission, error: insertErr } = await supabase
       .from("submissions")
-      .upsert(
-        {
-          campaign_id: input.campaign_id,
-          wallet_address: wallet,
-          proof_type: campaign.category,
-          post_url: input.post_url,
-          post_text: input.post_text,
-          repo_url: input.repo_url,
-          demo_url: input.demo_url,
-          pitch_text: input.pitch_text,
-          photo_url: photoUrl,
-          photo_hash: photoHash,
-          checkin_verified: checkinVerified,
-          tx_hash: input.tx_hash,
-          verified: false,
-          agent_verdict: null,
-          agent_score: null,
-          rubric_scores: null,
-          agent_flags: null,
-          agent_reasoning: null,
-          submitted_at: new Date().toISOString(),
-        },
-        { onConflict: "campaign_id,wallet_address" },
-      )
+      .insert({
+        campaign_id: input.campaign_id,
+        wallet_address: wallet,
+        proof_type: campaign.category,
+        post_url: input.post_url,
+        post_text: input.post_text,
+        repo_url: input.repo_url,
+        demo_url: input.demo_url,
+        pitch_text: input.pitch_text,
+        photo_url: photoUrl,
+        photo_hash: photoHash,
+        checkin_verified: checkinVerified,
+        tx_hash: input.tx_hash,
+        verified: false,
+        agent_verdict: null,
+        agent_score: null,
+        rubric_scores: null,
+        agent_flags: null,
+        agent_reasoning: null,
+        submitted_at: new Date().toISOString(),
+      })
       .select("*")
       .single();
 
-    if (upsertErr || !submission) {
-      log.error("Submission upsert failed", upsertErr, {
+    if (insertErr || !submission) {
+      if (insertErr?.code === "23505") {
+        return NextResponse.json(
+          { error: "You have already submitted an entry for this campaign." },
+          { status: 409 },
+        );
+      }
+      log.error("Submission insert failed", insertErr, {
         campaign_id: input.campaign_id,
         wallet,
       });
@@ -455,14 +465,21 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    // 8. Trigger AI Verifier asynchronously (internal server call) if auto_verify=true
+    // 8. Trigger AI Verifier in Next.js `after()` lifecycle if auto_verify=true
     const config = await getAgentConfig(input.campaign_id);
     if (config.auto_verify) {
-      void runVerifierForCampaign(input.campaign_id).catch((err) => {
-        log.error("Async auto-verify failed", err, {
-          campaign_id: input.campaign_id,
+      const runBg = () =>
+        runVerifierForCampaign(input.campaign_id).catch((err) => {
+          log.error("Async auto-verify failed", err, {
+            campaign_id: input.campaign_id,
+          });
         });
-      });
+      try {
+        after(runBg);
+      } catch {
+        // Fallback outside Next.js request context (e.g. unit tests)
+        void runBg();
+      }
     }
 
     log.end("Submission recorded", t0, {
