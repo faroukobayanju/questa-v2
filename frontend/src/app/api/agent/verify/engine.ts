@@ -40,6 +40,8 @@ export interface SybilSubmissionInput {
   pitch_text?: string | null;
   repo_url?: string | null;
   photo_hash?: string | null;
+  oembed_text?: string | null;
+  oembed_author_url?: string | null;
 }
 
 export interface SybilContext {
@@ -108,7 +110,7 @@ export function extractXHandle(url: string): string | null {
 function recordInContext(sub: SybilSubmissionInput, ctx: SybilContext): void {
   const wallet = sub.wallet_address;
 
-  for (const field of [sub.post_text, sub.pitch_text]) {
+  for (const field of [sub.post_text, sub.pitch_text, sub.oembed_text]) {
     if (field) {
       const h = hashNormalizedText(field);
       if (h && !ctx.seenContentHashes.has(h)) {
@@ -131,10 +133,12 @@ function recordInContext(sub: SybilSubmissionInput, ctx: SybilContext): void {
     }
   }
 
-  if (sub.post_url) {
-    const handle = extractXHandle(sub.post_url);
-    if (handle && !ctx.seenHandles.has(handle)) {
-      ctx.seenHandles.set(handle, wallet);
+  for (const urlField of [sub.post_url, sub.oembed_author_url]) {
+    if (urlField) {
+      const handle = extractXHandle(urlField);
+      if (handle && !ctx.seenHandles.has(handle)) {
+        ctx.seenHandles.set(handle, wallet);
+      }
     }
   }
 }
@@ -172,8 +176,8 @@ export function detectSybilFlags(
   const flags = new Set<string>();
   const wallet = sub.wallet_address;
 
-  // 1. Duplicate normalized text (post_text / pitch_text)
-  for (const field of [sub.post_text, sub.pitch_text]) {
+  // 1. Duplicate normalized text (post_text / pitch_text / fetched oembed_text)
+  for (const field of [sub.post_text, sub.pitch_text, sub.oembed_text]) {
     if (!field) continue;
     const h = hashNormalizedText(field);
     if (!h) continue;
@@ -211,16 +215,16 @@ export function detectSybilFlags(
     }
   }
 
-  // 4. Shared X/Twitter handle
-  if (sub.post_url) {
-    const handle = extractXHandle(sub.post_url);
-    if (handle) {
-      const existing = ctx.seenHandles.get(handle);
-      if (existing && existing !== wallet) {
-        flags.add("shared_twitter_handle");
-      } else if (!existing) {
-        ctx.seenHandles.set(handle, wallet);
-      }
+  // 4. Shared X/Twitter handle (submitted post_url + server-fetched oembed_author_url)
+  for (const urlField of [sub.post_url, sub.oembed_author_url]) {
+    if (!urlField) continue;
+    const handle = extractXHandle(urlField);
+    if (!handle) continue;
+    const existing = ctx.seenHandles.get(handle);
+    if (existing && existing !== wallet) {
+      flags.add("shared_twitter_handle");
+    } else if (!existing) {
+      ctx.seenHandles.set(handle, wallet);
     }
   }
 
@@ -385,8 +389,24 @@ export async function runVerifierForCampaign(
         );
       }
 
-      // 2. Run 4-vector cross-wallet sybil detection
-      const sybilFlags = detectSybilFlags(sub, sybilCtx);
+      const oembedText =
+        typeof evidence.data.oembed_text === "string"
+          ? evidence.data.oembed_text
+          : null;
+      const oembedAuthorUrl =
+        typeof evidence.data.oembed_author_url === "string"
+          ? evidence.data.oembed_author_url
+          : null;
+
+      // 2. Run 4-vector cross-wallet sybil detection (including server-fetched oEmbed text & author URL)
+      const sybilFlags = detectSybilFlags(
+        {
+          ...sub,
+          oembed_text: oembedText,
+          oembed_author_url: oembedAuthorUrl,
+        },
+        sybilCtx,
+      );
 
       // 3. LLM evaluation with full campaign brief, rubric, knowledge base, and fetched evidence
       const rubricText =

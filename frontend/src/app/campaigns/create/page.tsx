@@ -1267,9 +1267,14 @@ function RewardsStep({
     const rank = form.prizeTiers.length + 1;
     const suffix =
       rank === 1 ? "st" : rank === 2 ? "nd" : rank === 3 ? "rd" : "th";
+    const currentSum = form.prizeTiers.reduce(
+      (acc, t) => acc + (Number(t.pct) || 0),
+      0,
+    );
+    const defaultPct = Math.max(1, 100 - currentSum);
     set("prizeTiers", [
       ...form.prizeTiers,
-      { rank, label: `${rank}${suffix} Place`, pct: 0 },
+      { rank, label: `${rank}${suffix} Place`, pct: defaultPct },
     ]);
   };
 
@@ -2192,13 +2197,26 @@ function CreateCampaignContent() {
     if (step === 3) {
       if (!(form.rewardAmount > 0)) return false;
       if (form.payoutMode === "ranked_tiers") {
-        const sum = form.prizeTiers.reduce(
-          (acc, t) => acc + (Number(t.pct) || 0),
-          0,
+        if (form.prizeTiers.length === 0) return false;
+        const validTiers = form.prizeTiers.every(
+          (t) =>
+            t.label.trim().length > 0 &&
+            Number.isInteger(t.pct) &&
+            t.pct >= 1 &&
+            t.pct <= 100,
         );
+        if (!validTiers) return false;
+        const sum = form.prizeTiers.reduce((acc, t) => acc + t.pct, 0);
         if (sum <= 0 || sum > 100) return false;
       }
-      if (form.payoutMode === "lucky_draw" && !(form.numWinners > 0)) {
+      if (
+        form.payoutMode === "lucky_draw" &&
+        !(
+          Number.isInteger(form.numWinners) &&
+          form.numWinners >= 1 &&
+          form.numWinners <= form.maxParticipants
+        )
+      ) {
         return false;
       }
       return true;
@@ -2245,8 +2263,12 @@ function CreateCampaignContent() {
         quest_type: form.questType,
         entry_criteria: form.entryCriteria,
         min_xlm: form.entryCriteria === "min_xlm" ? form.minXlm : null,
-        required_hashtags: form.requiredHashtags.trim() || null,
-        tag_accounts: form.tagAccounts.trim() || null,
+        required_hashtags:
+          form.category === "social"
+            ? form.requiredHashtags.trim() || null
+            : null,
+        tag_accounts:
+          form.category === "social" ? form.tagAccounts.trim() || null : null,
         target_tweet_url:
           form.category === "social" &&
           (form.questType === "like_repost" ||
@@ -2298,7 +2320,10 @@ function CreateCampaignContent() {
       form.category;
     fetch("/api/notify-quest", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${token}`,
+      },
       body: JSON.stringify({
         title: form.title.trim(),
         platform: catLabel,

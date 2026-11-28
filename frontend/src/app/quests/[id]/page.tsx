@@ -840,8 +840,15 @@ function QuestDetailInner({
     (twitter ? `@${twitter}` : null) ||
     (stellarAddress ? shortAddr(stellarAddress) : "Participant");
 
-  const effectiveVerdict =
-    mySubmission?.creator_override ?? mySubmission?.agent_verdict ?? null;
+  const normalizedOverride: "approve" | "reject" | null =
+    mySubmission?.creator_override === "approved"
+      ? "approve"
+      : mySubmission?.creator_override === "rejected"
+        ? "reject"
+        : null;
+
+  const effectiveVerdict: string | null =
+    normalizedOverride ?? mySubmission?.agent_verdict ?? null;
 
   return (
     <div style={{ background: bg, minHeight: "100vh" }}>
@@ -1451,7 +1458,8 @@ function QuestDetailInner({
                             <Loader2 size={18} className="animate-spin" />
                           </div>
                         ) : effectiveVerdict === "approve" ||
-                          mySubmission.verified ? (
+                          (normalizedOverride === null &&
+                            mySubmission.verified) ? (
                           <div
                             className="w-9 h-9 rounded-xl flex items-center justify-center"
                             style={{ background: "#ADC6A330", color: "#5A8A52" }}
@@ -1482,7 +1490,8 @@ function QuestDetailInner({
                             {effectiveVerdict === null
                               ? "Pending AI Review"
                               : effectiveVerdict === "approve" ||
-                                  mySubmission.verified
+                                  (normalizedOverride === null &&
+                                    mySubmission.verified)
                                 ? `Approved${
                                     typeof mySubmission.agent_score === "number"
                                       ? ` (Score ${Math.round(mySubmission.agent_score)}%)`

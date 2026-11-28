@@ -27,6 +27,7 @@ import { useAuthStore } from "@/store/auth";
 import { useTheme } from "@/store/theme";
 import {
   queryVaultCampaigns,
+  queryVaultStats,
   stroopsToXlm,
   type OnChainCampaign,
 } from "@/lib/stellar";
@@ -675,7 +676,11 @@ export default function QuestsPage() {
             .then((r) => (r.ok ? r.json() : { campaigns: [] }))
             .then((j: { campaigns?: CampaignRow[] }) => j.campaigns ?? [])
             .catch(() => [] as CampaignRow[]),
-          queryVaultCampaigns(50).catch(() => [] as OnChainCampaign[]),
+          queryVaultStats()
+            .then((stats) => Math.max(0, stats.total_campaigns - 100))
+            .catch(() => 0)
+            .then((startAfter) => queryVaultCampaigns(100, startAfter))
+            .catch(() => [] as OnChainCampaign[]),
           Promise.resolve(supabase.from("submissions").select("campaign_id"))
             .then(({ data }) => (data as { campaign_id: number }[] | null) ?? [])
             .catch(() => [] as { campaign_id: number }[]),

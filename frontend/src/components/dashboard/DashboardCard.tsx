@@ -511,7 +511,12 @@ export default function DashboardCard({ landing }: { landing?: boolean }) {
     let cancelled = false;
 
     const fetchStats = () => {
-      Promise.all([queryVaultStats(), queryVaultCampaigns(30, 0)])
+      queryVaultStats()
+        .then(async (s) => {
+          const startAfter = Math.max(0, s.total_campaigns - 100);
+          const list = await queryVaultCampaigns(100, startAfter);
+          return [s, list] as const;
+        })
         .then(([s, list]) => {
           if (cancelled) return;
           const now = Math.floor(Date.now() / 1000);

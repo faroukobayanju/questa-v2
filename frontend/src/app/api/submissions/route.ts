@@ -60,7 +60,6 @@ const JsonSubmissionSchema = z.object({
   pitch_text: z.string().max(5000).nullable().optional(),
   checkin_code_input: z.string().max(64).nullable().optional(),
   photo_base64: z.string().nullable().optional(),
-  photo_url: z.string().max(1500).nullable().optional(),
   tx_hash: z.string().max(128).nullable().optional(),
 });
 
@@ -93,7 +92,6 @@ interface ParsedInput {
   demo_url: string | null;
   pitch_text: string | null;
   checkin_code_input: string | null;
-  photo_url: string | null;
   tx_hash: string | null;
   photoBuffer: Buffer | null;
   photoMime: string | null;
@@ -140,6 +138,14 @@ async function parseSubmissionRequest(
       }
     }
 
+    if (strField("photo_url")) {
+      return {
+        ok: false,
+        error:
+          "Client-supplied photo_url is not allowed. Upload a photo file or photo_base64 instead.",
+      };
+    }
+
     return {
       ok: true,
       data: {
@@ -150,7 +156,6 @@ async function parseSubmissionRequest(
         demo_url: strField("demo_url"),
         pitch_text: strField("pitch_text"),
         checkin_code_input: strField("checkin_code_input"),
-        photo_url: strField("photo_url"),
         tx_hash: strField("tx_hash"),
         photoBuffer,
         photoMime,
@@ -159,6 +164,19 @@ async function parseSubmissionRequest(
   }
 
   const rawJson = await req.json().catch(() => null);
+  if (
+    rawJson &&
+    typeof rawJson === "object" &&
+    "photo_url" in rawJson &&
+    (rawJson as Record<string, unknown>).photo_url != null &&
+    String((rawJson as Record<string, unknown>).photo_url).trim().length > 0
+  ) {
+    return {
+      ok: false,
+      error:
+        "Client-supplied photo_url is not allowed. Upload a photo file or photo_base64 instead.",
+    };
+  }
   const parsed = JsonSubmissionSchema.safeParse(rawJson);
   if (!parsed.success) {
     return { ok: false, error: "Invalid submission request body." };
@@ -198,7 +216,6 @@ async function parseSubmissionRequest(
       demo_url: clean(d.demo_url),
       pitch_text: clean(d.pitch_text),
       checkin_code_input: clean(d.checkin_code_input),
-      photo_url: clean(d.photo_url),
       tx_hash: clean(d.tx_hash),
       photoBuffer,
       photoMime,
@@ -243,7 +260,6 @@ export async function POST(req: NextRequest) {
     ["post_url", input.post_url],
     ["repo_url", input.repo_url],
     ["demo_url", input.demo_url],
-    ["photo_url", input.photo_url],
   ] as const) {
     if (urlVal && !isSafePublicUrl(urlVal)) {
       return NextResponse.json(
@@ -375,7 +391,7 @@ export async function POST(req: NextRequest) {
     }
 
     // 5. Upload photo to Supabase Storage `quest-proofs` (if provided)
-    let photoUrl: string | null = input.photo_url;
+    let photoUrl: string | null = null;
     let photoHash: string | null = null;
 
     if (input.photoBuffer && input.photoMime) {

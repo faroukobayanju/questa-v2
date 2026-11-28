@@ -19,6 +19,7 @@ import {
   fetchXlmBalance,
   queryVaultCampaign,
   queryVaultCampaigns,
+  queryVaultStats,
   stroopsToXlm,
 } from "@/lib/stellar";
 import { getSupabaseServer, type CampaignRow } from "@/lib/supabase";
@@ -102,7 +103,10 @@ async function callTool(
     const now = Math.floor(Date.now() / 1000);
     let onChainList: Awaited<ReturnType<typeof queryVaultCampaigns>> = [];
     try {
-      onChainList = await queryVaultCampaigns(50);
+      const startAfter = await queryVaultStats()
+        .then((stats) => Math.max(0, stats.total_campaigns - 100))
+        .catch(() => 0);
+      onChainList = await queryVaultCampaigns(100, startAfter);
     } catch (err) {
       log.warn("Soroban list_campaigns failed", {
         error: err instanceof Error ? err.message : String(err),

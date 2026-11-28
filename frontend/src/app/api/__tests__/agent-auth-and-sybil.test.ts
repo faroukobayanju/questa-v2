@@ -140,6 +140,36 @@ describe("detectSybilFlags — 4-vector cross-wallet sybil detection", () => {
     expect(flags).toContain("shared_twitter_handle");
   });
 
+  it("flags duplicate oEmbed text and oEmbed author URL even with /i/status URLs or omitted/modified post_text", () => {
+    const ctx = createSybilContext([]);
+
+    const firstFlags = detectSybilFlags(
+      {
+        wallet_address: "GALICE11111111111111111111111111111111111111111111111111",
+        post_url: "https://x.com/i/status/111111111",
+        post_text: "Alice custom caption A",
+        oembed_text: "Shipping my Soroban quest on Stellar! #Stellar #Questa",
+        oembed_author_url: "https://twitter.com/HiddenHandle",
+      },
+      ctx,
+    );
+    expect(firstFlags).toEqual([]);
+
+    // Second wallet uses /i/status URL and omits/modifies post_text, but oEmbed reveals same content & author
+    const secondFlags = detectSybilFlags(
+      {
+        wallet_address: "GBOB2222222222222222222222222222222222222222222222222222",
+        post_url: "https://x.com/i/status/222222222",
+        post_text: null,
+        oembed_text: "shipping my soroban quest on stellar stellar questa",
+        oembed_author_url: "https://x.com/hiddenhandle",
+      },
+      ctx,
+    );
+    expect(secondFlags).toContain("duplicate_content");
+    expect(secondFlags).toContain("shared_twitter_handle");
+  });
+
   it("returns empty flags for unique, clean submissions", () => {
     const ctx = createSybilContext([
       {
