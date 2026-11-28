@@ -374,18 +374,30 @@ function QuestDetailInner({
   const mySubmission = stellarAddress
     ? submissions.find((s) => s.wallet_address === stellarAddress) ?? null
     : null;
+  const mySubmissionId = mySubmission?.id ?? null;
+  const mySubmissionVerdict = mySubmission?.agent_verdict ?? null;
+  const pollStateRef = useRef<{ submissionId: number | null; count: number }>({
+    submissionId: null,
+    count: 0,
+  });
 
-  // Auto-poll while AI review is pending
+  // Auto-poll while AI review is pending (capped at 10 polls per submission ID)
   useEffect(() => {
-    if (!mySubmission || mySubmission.agent_verdict !== null) return;
-    let polls = 0;
+    if (mySubmissionId === null || mySubmissionVerdict !== null) return;
+    if (pollStateRef.current.submissionId !== mySubmissionId) {
+      pollStateRef.current = { submissionId: mySubmissionId, count: 0 };
+    }
+    if (pollStateRef.current.count >= 10) return;
+
     const timer = setInterval(() => {
-      polls += 1;
+      pollStateRef.current.count += 1;
       void loadCampaignData({ silent: true });
-      if (polls >= 10) clearInterval(timer);
+      if (pollStateRef.current.count >= 10) {
+        clearInterval(timer);
+      }
     }, 4500);
     return () => clearInterval(timer);
-  }, [mySubmission, loadCampaignData]);
+  }, [mySubmissionId, mySubmissionVerdict, loadCampaignData]);
 
   // Derived campaign properties
   const category: CampaignCategory = (() => {
