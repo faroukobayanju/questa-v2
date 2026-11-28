@@ -134,7 +134,7 @@ export default function Home() {
       <div
         className="relative w-full h-[58vh] min-h-[340px] md:h-[78vh] md:min-h-[520px]"
         style={{
-          backgroundImage: "url('/cat-hero.png')",
+          backgroundImage: "url('/cat-hero.jpg')",
           backgroundSize: "cover",
           backgroundPosition: "center 50%",
         }}
