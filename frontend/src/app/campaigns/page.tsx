@@ -1,31 +1,37 @@
 "use client";
+
 import { useState, useEffect } from "react";
 import Link from "next/link";
+import { usePrivy } from "@privy-io/react-auth";
 import {
-  Plus, Clock, Users, Trophy, Trash2, PenLine,
-  Loader2, AlertCircle, CheckCircle2, XCircle, Coins, ArrowRight,
+  Plus,
+  Clock,
+  Users,
+  Trophy,
+  Trash2,
+  PenLine,
+  Loader2,
+  AlertCircle,
+  CheckCircle2,
+  XCircle,
+  Coins,
+  ArrowRight,
+  Radio,
+  Zap,
+  Code2,
+  Palette,
+  MapPin,
 } from "lucide-react";
 import AppNav from "@/components/AppNav";
-import { useWalletStore } from "@/store/wallet";
+import { isPrivyConfigured } from "@/components/Providers";
+import { useAuthStore } from "@/store/auth";
 import { useTheme } from "@/store/theme";
-import { queryContract, CONTRACT_ADDRESS } from "@/lib/injective";
-
-// ── Types ─────────────────────────────────────────────────────────────────────
-type OnChainCampaign = {
-  id: number;
-  creator: string;
-  title: string;
-  description: string;
-  target_platform: string;
-  reward_pool: string;
-  duration_days: number;
-  max_participants: number;
-  participant_count: number;
-  status: string;
-  created_at: number;
-  ends_at: number;
-  distributed: boolean;
-};
+import {
+  queryVaultCampaigns,
+  stroopsToXlm,
+  type OnChainCampaign,
+} from "@/lib/stellar";
+import type { CampaignCategory, CampaignRow, PayoutMode } from "@/lib/supabase";
 
 export type CampaignDraft = {
   id: string;
@@ -34,33 +40,105 @@ export type CampaignDraft = {
   form: Record<string, unknown>;
 };
 
-const DRAFTS_KEY = (addr: string) => `rb_campaign_drafts_${addr}`;
+const DRAFTS_KEY = (addr: string) => `questa_v2_drafts_${addr}`;
 
-// ── Helpers ───────────────────────────────────────────────────────────────────
-function weiToInj(wei: string): number {
-  try { return Number(BigInt(wei)) / 1e18; } catch { return 0; }
+interface MergedCreatorCampaign {
+  id: number;
+  title: string;
+  description: string;
+  orgName: string | null;
+  category: CampaignCategory;
+  payoutMode: PayoutMode;
+  poolXlm: number;
+  maxParticipants: number;
+  createdAtSec: number;
+  endsAtSec: number;
+  status: string;
 }
 
+type Palette = {
+  page: string;
+  card: string;
+  sectionHd: string;
+  border: string;
+  text: string;
+  textMuted: string;
+  amber: string;
+  amberBg: string;
+  amberBorder: string;
+  greenBg: string;
+  greenText: string;
+};
+
+const CATEGORY_META: Record<
+  CampaignCategory,
+  { label: string; icon: React.ReactNode }
+> = {
+  social: { label: "Social Quest", icon: <Zap size={11} /> },
+  hackathon: { label: "Hackathon", icon: <Code2 size={11} /> },
+  contest: { label: "Contest", icon: <Palette size={11} /> },
+  irl: { label: "IRL Event", icon: <MapPin size={11} /> },
+};
+
+const PAYOUT_LABELS: Record<PayoutMode, string> = {
+  equal_verified: "Equal Split",
+  ranked_tiers: "Ranked Tiers",
+  lucky_draw: "Lucky Draw",
+};
+
 function timeAgo(unixSec: number): string {
-  const diff = Date.now() / 1000 - unixSec;
-  if (diff < 60)           return "just now";
-  if (diff < 3600)         return `${Math.floor(diff / 60)}m ago`;
-  if (diff < 86400)        return `${Math.floor(diff / 3600)}h ago`;
+  const diff = Math.max(0, Date.now() / 1000 - unixSec);
+  if (diff < 60) return "just now";
+  if (diff < 3600) return `${Math.floor(diff / 60)}m ago`;
+  if (diff < 86400) return `${Math.floor(diff / 3600)}h ago`;
   return `${Math.floor(diff / 86400)}d ago`;
+}
+
+function deriveStatus(c: { status: string; endsAtSec: number }): string {
+  const s = c.status.toLowerCase();
+  if (s === "distributed") return "distributed";
+  if (s === "cancelled") return "cancelled";
+  if (c.endsAtSec > 0 && Math.floor(Date.now() / 1000) > c.endsAtSec) {
+    return "ended";
+  }
+  return "active";
 }
 
 function StatusBadge({ status }: { status: string }) {
   const s = status.toLowerCase();
-  const map: Record<string, { label: string; bg: string; color: string; icon: React.ReactNode }> = {
-    active:      { label: "Active",      bg: "#ADC6A322", color: "#5A7A52",  icon: <CheckCircle2 size={11} /> },
-    ended:       { label: "Ended",       bg: "#B9752B22", color: "#B9752B",  icon: <Clock size={11} />        },
-    cancelled:   { label: "Cancelled",   bg: "#DC262618", color: "#DC2626",  icon: <XCircle size={11} />      },
-    distributed: { label: "Distributed", bg: "#3B82F618", color: "#3B82F6",  icon: <Coins size={11} />        },
+  const map: Record<
+    string,
+    { label: string; bg: string; color: string; icon: React.ReactNode }
+  > = {
+    active: {
+      label: "Active",
+      bg: "#ADC6A322",
+      color: "#5A7A52",
+      icon: <CheckCircle2 size={11} />,
+    },
+    ended: {
+      label: "Ended",
+      bg: "#B9752B22",
+      color: "#B9752B",
+      icon: <Clock size={11} />,
+    },
+    cancelled: {
+      label: "Cancelled",
+      bg: "#DC262618",
+      color: "#DC2626",
+      icon: <XCircle size={11} />,
+    },
+    distributed: {
+      label: "Settled",
+      bg: "#3B82F618",
+      color: "#3B82F6",
+      icon: <Coins size={11} />,
+    },
   };
-  const cfg = map[s] ?? map["ended"];
+  const cfg = map[s] ?? map.active;
   return (
     <span
-      className="inline-flex items-center gap-1 text-xs px-2 py-0.5 rounded-full font-medium"
+      className="inline-flex items-center gap-1 text-xs px-2 py-0.5 rounded-full font-medium shrink-0"
       style={{ background: cfg.bg, color: cfg.color }}
     >
       {cfg.icon} {cfg.label}
@@ -68,12 +146,15 @@ function StatusBadge({ status }: { status: string }) {
   );
 }
 
-// ── Active campaign card ───────────────────────────────────────────────────────
-function CampaignCard({ c, C }: { c: OnChainCampaign; C: Palette }) {
-  const injPool = weiToInj(c.reward_pool).toFixed(3);
-  const fillPct = c.max_participants > 0
-    ? Math.min(100, Math.round((c.participant_count / c.max_participants) * 100))
-    : 0;
+function CampaignCard({
+  c,
+  C,
+}: {
+  c: MergedCreatorCampaign;
+  C: Palette;
+}) {
+  const cat = CATEGORY_META[c.category] ?? CATEGORY_META.social;
+  const displayStatus = deriveStatus(c);
 
   return (
     <div
@@ -82,65 +163,119 @@ function CampaignCard({ c, C }: { c: OnChainCampaign; C: Palette }) {
     >
       <div className="flex items-start justify-between gap-3">
         <div className="flex-1 min-w-0">
-          <p className="text-sm font-semibold truncate mb-1" style={{ color: C.text }}>{c.title}</p>
-          <p className="text-xs truncate" style={{ color: C.textMuted }}>{c.description}</p>
+          <div className="flex items-center gap-1.5 mb-1.5 flex-wrap">
+            <span
+              className="inline-flex items-center gap-1 text-[10px] px-2 py-0.5 rounded-full font-semibold"
+              style={{
+                background: C.amberBg,
+                color: C.amber,
+                border: `1px solid ${C.amberBorder}`,
+              }}
+            >
+              {cat.icon} {cat.label}
+            </span>
+            <span
+              className="text-[10px] px-2 py-0.5 rounded-full font-medium"
+              style={{ background: C.sectionHd, color: C.textMuted }}
+            >
+              {PAYOUT_LABELS[c.payoutMode]}
+            </span>
+          </div>
+          <p
+            className="text-sm font-semibold truncate mb-0.5"
+            style={{ color: C.text }}
+          >
+            {c.title}
+          </p>
+          <p className="text-xs truncate" style={{ color: C.textMuted }}>
+            {c.orgName ? `${c.orgName} · ` : ""}
+            {c.description || "Stellar Soroban escrowed campaign"}
+          </p>
         </div>
-        <StatusBadge status={c.status} />
+        <StatusBadge status={displayStatus} />
       </div>
 
       <div className="grid grid-cols-3 gap-2 text-center">
         {[
-          { icon: <Coins size={12} />,   label: "Pool",       val: `${injPool} INJ` },
-          { icon: <Users size={12} />,   label: "Joined",     val: `${c.participant_count}/${c.max_participants}` },
-          { icon: <Clock size={12} />,   label: "Created",    val: timeAgo(c.created_at) },
+          {
+            icon: <Coins size={12} />,
+            label: "Escrow Pool",
+            val: `${c.poolXlm.toFixed(1)} XLM`,
+          },
+          {
+            icon: <Users size={12} />,
+            label: "Max Spots",
+            val: `${c.maxParticipants}`,
+          },
+          {
+            icon: <Clock size={12} />,
+            label: "Created",
+            val: timeAgo(c.createdAtSec),
+          },
         ].map(({ icon, label, val }) => (
-          <div key={label} className="rounded-lg px-2 py-2.5" style={{ background: C.sectionHd }}>
-            <div className="flex items-center justify-center gap-1 mb-1" style={{ color: C.textMuted }}>
+          <div
+            key={label}
+            className="rounded-lg px-2 py-2.5"
+            style={{ background: C.sectionHd }}
+          >
+            <div
+              className="flex items-center justify-center gap-1 mb-1"
+              style={{ color: C.textMuted }}
+            >
               {icon}
               <span className="text-[10px]">{label}</span>
             </div>
-            <p className="text-xs font-semibold" style={{ color: C.text }}>{val}</p>
+            <p className="text-xs font-semibold" style={{ color: C.text }}>
+              {val}
+            </p>
           </div>
         ))}
       </div>
 
-      {/* Fill bar */}
-      <div>
-        <div className="flex items-center justify-between mb-1">
-          <span className="text-[10px]" style={{ color: C.textMuted }}>Participant fill</span>
-          <span className="text-[10px] font-semibold" style={{ color: C.amber }}>{fillPct}%</span>
-        </div>
-        <div className="h-1 rounded-full" style={{ background: C.border }}>
-          <div
-            className="h-full rounded-full transition-all"
-            style={{ width: `${fillPct}%`, background: C.amber }}
-          />
-        </div>
-      </div>
-
-      <div className="flex items-center justify-between pt-1">
+      <div className="flex items-center justify-between gap-2 pt-1">
         <span className="text-xs font-mono" style={{ color: C.textMuted }}>
-          #{c.id} · {c.target_platform}
+          #{c.id}
         </span>
-        <Link
-          href={`/campaigns/${c.id}`}
-          className="flex items-center gap-1 text-xs font-semibold transition-opacity hover:opacity-70"
-          style={{ color: C.amber }}
-        >
-          View details <ArrowRight size={11} />
-        </Link>
+        <div className="flex items-center gap-2">
+          <Link
+            href={`/campaigns/${c.id}/live`}
+            className="inline-flex items-center gap-1 text-xs font-semibold px-2.5 py-1.5 rounded-lg transition-opacity hover:opacity-80"
+            style={{
+              background: C.sectionHd,
+              border: `1px solid ${C.border}`,
+              color: C.text,
+            }}
+          >
+            <Radio size={11} style={{ color: C.amber }} /> Live QR
+          </Link>
+          <Link
+            href={`/campaigns/${c.id}`}
+            className="inline-flex items-center gap-1 text-xs font-semibold px-3 py-1.5 rounded-lg transition-opacity hover:opacity-80"
+            style={{ background: C.amber, color: "#FFF8F0" }}
+          >
+            AI Judge <ArrowRight size={11} />
+          </Link>
+        </div>
       </div>
     </div>
   );
 }
 
-// ── Draft card ────────────────────────────────────────────────────────────────
-function DraftCard({ draft, onDelete, C }: { draft: CampaignDraft; onDelete: () => void; C: Palette }) {
-  const title    = (draft.form.title as string) || "Untitled draft";
-  const org      = (draft.form.org   as string) || "";
-  const reward   = draft.form.rewardAmount as number;
-  const token    = draft.form.rewardToken  as string;
-  const stepName = ["Basic Info", "Quest Setup", "AI Knowledge", "Rewards"][draft.step] ?? "Step 1";
+function DraftCard({
+  draft,
+  onDelete,
+  C,
+}: {
+  draft: CampaignDraft;
+  onDelete: () => void;
+  C: Palette;
+}) {
+  const title = (draft.form.title as string) || "Untitled draft";
+  const org = (draft.form.org as string) || "";
+  const reward = draft.form.rewardAmount as number;
+  const cat = (draft.form.category as CampaignCategory) || "social";
+  const stepName =
+    ["Basic Info", "Setup", "AI Knowledge", "Rewards"][draft.step] ?? "Step 1";
 
   return (
     <div
@@ -149,26 +284,45 @@ function DraftCard({ draft, onDelete, C }: { draft: CampaignDraft; onDelete: () 
     >
       <div className="flex items-start justify-between gap-3">
         <div className="flex-1 min-w-0">
-          <p className="text-sm font-semibold truncate mb-0.5" style={{ color: C.text }}>{title}</p>
-          {org && <p className="text-xs truncate" style={{ color: C.textMuted }}>{org}</p>}
+          <p
+            className="text-sm font-semibold truncate mb-0.5"
+            style={{ color: C.text }}
+          >
+            {title}
+          </p>
+          {org && (
+            <p className="text-xs truncate" style={{ color: C.textMuted }}>
+              {org}
+            </p>
+          )}
         </div>
         <span
-          className="text-[10px] px-2 py-0.5 rounded-full font-medium shrink-0"
-          style={{ background: C.amberBg, color: C.amber, border: `1px solid ${C.amberBorder}` }}
+          className="text-[10px] px-2 py-0.5 rounded-full font-medium shrink-0 capitalize"
+          style={{
+            background: C.amberBg,
+            color: C.amber,
+            border: `1px solid ${C.amberBorder}`,
+          }}
         >
-          Draft
+          {cat} draft
         </span>
       </div>
 
       <div className="grid grid-cols-2 gap-2">
         <div className="rounded-lg px-3 py-2" style={{ background: C.sectionHd }}>
-          <p className="text-[10px] mb-0.5" style={{ color: C.textMuted }}>Last step</p>
-          <p className="text-xs font-semibold" style={{ color: C.text }}>{stepName}</p>
+          <p className="text-[10px] mb-0.5" style={{ color: C.textMuted }}>
+            Last step
+          </p>
+          <p className="text-xs font-semibold" style={{ color: C.text }}>
+            {stepName}
+          </p>
         </div>
         <div className="rounded-lg px-3 py-2" style={{ background: C.sectionHd }}>
-          <p className="text-[10px] mb-0.5" style={{ color: C.textMuted }}>Reward</p>
+          <p className="text-[10px] mb-0.5" style={{ color: C.textMuted }}>
+            Escrow Pool
+          </p>
           <p className="text-xs font-semibold" style={{ color: C.text }}>
-            {reward ? `${reward} ${token}` : "—"}
+            {reward ? `${reward} XLM` : "—"}
           </p>
         </div>
       </div>
@@ -186,9 +340,14 @@ function DraftCard({ draft, onDelete, C }: { draft: CampaignDraft; onDelete: () 
           <PenLine size={12} /> Continue editing
         </Link>
         <button
+          type="button"
           onClick={onDelete}
-          className="w-9 h-9 rounded-xl flex items-center justify-center transition-opacity hover:opacity-70"
-          style={{ background: C.sectionHd, border: `1px solid ${C.border}`, color: C.textMuted }}
+          className="w-9 h-9 rounded-xl flex items-center justify-center transition-opacity hover:opacity-70 cursor-pointer"
+          style={{
+            background: C.sectionHd,
+            border: `1px solid ${C.border}`,
+            color: C.textMuted,
+          }}
           title="Delete draft"
         >
           <Trash2 size={14} />
@@ -198,95 +357,169 @@ function DraftCard({ draft, onDelete, C }: { draft: CampaignDraft; onDelete: () 
   );
 }
 
-// ── Palette type ──────────────────────────────────────────────────────────────
-type Palette = {
-  page: string; card: string; sectionHd: string; border: string;
-  text: string; textMuted: string; amber: string; amberBg: string; amberBorder: string;
-};
-
-// ── Page ──────────────────────────────────────────────────────────────────────
-export default function CampaignsPage() {
+function CampaignsInner({ onSignIn }: { onSignIn: () => void }) {
   const { dark } = useTheme();
-  const { address: keplrAddr } = useWalletStore();
+  const { authenticated, stellarAddress } = useAuthStore();
 
-  const walletKey = keplrAddr ?? null;
-  const injAddr   = keplrAddr ?? null;
+  const [tab, setTab] = useState<"active" | "drafts">("active");
+  const [campaigns, setCampaigns] = useState<MergedCreatorCampaign[]>([]);
+  const [drafts, setDrafts] = useState<CampaignDraft[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState("");
 
-  const [tab,       setTab]       = useState<"active" | "drafts">("active");
-  const [campaigns, setCampaigns] = useState<OnChainCampaign[]>([]);
-  const [drafts,    setDrafts]    = useState<CampaignDraft[]>([]);
-  const [loading,   setLoading]   = useState(false);
-  const [error,     setError]     = useState("");
-
-  // Load on-chain campaigns
   useEffect(() => {
-    if (!injAddr || !CONTRACT_ADDRESS) { setCampaigns([]); return; }
+    if (!stellarAddress) {
+      setCampaigns([]);
+      return;
+    }
+
+    let cancelled = false;
     setLoading(true);
     setError("");
-    queryContract<{ campaigns: OnChainCampaign[] }>({ list_campaigns: { limit: 100 } })
-      .then(r => {
-        const mine = r.campaigns.filter(
-          c => c.creator.toLowerCase() === injAddr.toLowerCase()
-        );
-        setCampaigns(mine);
-      })
-      .catch(e => setError(`Failed to fetch campaigns: ${e?.message ?? "unknown error"}`))
-      .finally(() => setLoading(false));
-  }, [injAddr]);
 
-  // Load drafts
+    Promise.all([
+      fetch(`/api/campaigns?creator=${encodeURIComponent(stellarAddress)}`)
+        .then((r) => (r.ok ? r.json() : { campaigns: [] }))
+        .then((d) => (Array.isArray(d?.campaigns) ? (d.campaigns as CampaignRow[]) : []))
+        .catch(() => [] as CampaignRow[]),
+      queryVaultCampaigns(100)
+        .then((list) => list.filter((c) => c.creator === stellarAddress))
+        .catch(() => [] as OnChainCampaign[]),
+    ])
+      .then(([dbRows, onChainRows]) => {
+        if (cancelled) return;
+        const dbById = new Map<number, CampaignRow>();
+        for (const row of dbRows) {
+          dbById.set(row.campaign_id, row);
+        }
+
+        const mergedMap = new Map<number, MergedCreatorCampaign>();
+
+        for (const oc of onChainRows) {
+          const meta = dbById.get(oc.id);
+          const validCat: CampaignCategory =
+            meta?.category ??
+            (["social", "hackathon", "contest", "irl"].includes(oc.category)
+              ? (oc.category as CampaignCategory)
+              : "social");
+
+          mergedMap.set(oc.id, {
+            id: oc.id,
+            title: meta?.title || oc.title,
+            description: meta?.description || "",
+            orgName: meta?.org_name ?? null,
+            category: validCat,
+            payoutMode: meta?.payout_mode ?? "equal_verified",
+            poolXlm: stroopsToXlm(oc.reward_pool),
+            maxParticipants: oc.max_participants,
+            createdAtSec: oc.created_at,
+            endsAtSec: oc.ends_at,
+            status: oc.status,
+          });
+        }
+
+        // Also include any DB-only campaigns if Soroban query returned partial
+        for (const meta of dbRows) {
+          if (!mergedMap.has(meta.campaign_id)) {
+            mergedMap.set(meta.campaign_id, {
+              id: meta.campaign_id,
+              title: meta.title,
+              description: meta.description || "",
+              orgName: meta.org_name ?? null,
+              category: meta.category,
+              payoutMode: meta.payout_mode,
+              poolXlm: 0,
+              maxParticipants: 0,
+              createdAtSec: Math.floor(
+                new Date(meta.created_at).getTime() / 1000,
+              ),
+              endsAtSec: 0,
+              status: meta.distribute_tx_hash ? "Distributed" : "Active",
+            });
+          }
+        }
+
+        const list = Array.from(mergedMap.values()).sort((a, b) => b.id - a.id);
+        setCampaigns(list);
+      })
+      .catch((e) => {
+        if (!cancelled) {
+          setError(
+            `Failed to load campaigns: ${e instanceof Error ? e.message : "unknown error"}`,
+          );
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [stellarAddress]);
+
   useEffect(() => {
-    if (!walletKey) { setDrafts([]); return; }
-    const raw = localStorage.getItem(DRAFTS_KEY(walletKey));
-    setDrafts(raw ? JSON.parse(raw) : []);
-  }, [walletKey]);
+    if (!stellarAddress) {
+      setDrafts([]);
+      return;
+    }
+    try {
+      const raw = localStorage.getItem(DRAFTS_KEY(stellarAddress));
+      setDrafts(raw ? JSON.parse(raw) : []);
+    } catch {
+      setDrafts([]);
+    }
+  }, [stellarAddress]);
 
   const deleteDraft = (id: string) => {
-    if (!walletKey) return;
-    const next = drafts.filter(d => d.id !== id);
-    localStorage.setItem(DRAFTS_KEY(walletKey), JSON.stringify(next));
+    if (!stellarAddress) return;
+    const next = drafts.filter((d) => d.id !== id);
+    localStorage.setItem(DRAFTS_KEY(stellarAddress), JSON.stringify(next));
     setDrafts(next);
   };
 
-  // Palette
   const C: Palette = {
-    page:       dark ? "#0D0A07"  : "#F5F0E8",
-    card:       dark ? "#1A1510"  : "#FFFFFF",
-    sectionHd:  dark ? "#1C1510"  : "#EDE8DF",
-    border:     dark ? "#2A2018"  : "#E2DAC8",
-    text:       dark ? "#F0EAE0"  : "#180E02",
-    textMuted:  dark ? "#7A6855"  : "#8C6A3A",
-    amber:      "#B9752B",
-    amberBg:    dark ? "#B9752B1C" : "#B9752B14",
+    page: dark ? "#0D0A07" : "#F5F0E8",
+    card: dark ? "#1A1510" : "#FFFFFF",
+    sectionHd: dark ? "#1C1510" : "#EDE8DF",
+    border: dark ? "#2A2018" : "#E2DAC8",
+    text: dark ? "#F0EAE0" : "#180E02",
+    textMuted: dark ? "#7A6855" : "#8C6A3A",
+    amber: "#B9752B",
+    amberBg: dark ? "#B9752B1C" : "#B9752B14",
     amberBorder: dark ? "#B9752B4A" : "#B9752B40",
+    greenBg: dark ? "#ADC6A31F" : "#ADC6A322",
+    greenText: dark ? "#7DB573" : "#5A7A52",
   };
-
-  const connected = !!keplrAddr;
 
   return (
     <div style={{ background: C.page, minHeight: "100vh" }}>
       <AppNav />
 
       <div className="max-w-4xl mx-auto px-4 py-10">
-
         {/* Header */}
-        <div className="flex items-start justify-between mb-8 gap-4">
+        <div className="flex items-start justify-between mb-8 gap-4 flex-wrap">
           <div>
             <h1
               className="mb-1"
-              style={{ fontSize: "clamp(24px, 3vw, 32px)", fontWeight: 600, color: C.text, letterSpacing: "-0.02em" }}
+              style={{
+                fontSize: "clamp(24px, 3vw, 32px)",
+                fontWeight: 600,
+                color: C.text,
+                letterSpacing: "-0.02em",
+              }}
             >
               My Campaigns
             </h1>
             <p className="text-sm" style={{ color: C.textMuted }}>
-              {connected
-                ? "Campaigns you've created on Injective."
-                : "Connect a wallet to see your campaigns."}
+              {authenticated
+                ? "Manage your Stellar Soroban campaigns, AI Judge reviews, and Live QR Studios."
+                : "Sign in with Gmail or email to create and manage your Stellar campaigns."}
             </p>
           </div>
           <Link
             href="/campaigns/create"
-            className="flex items-center gap-2 px-5 py-2.5 rounded-full text-sm font-semibold transition-opacity hover:opacity-80 shrink-0"
+            className="flex items-center gap-2 px-5 py-2.5 rounded-full text-sm font-semibold transition-opacity hover:opacity-85 shrink-0"
             style={{ background: C.amber, color: "#FFF8F0" }}
           >
             <Plus size={15} /> Create Campaign
@@ -298,72 +531,120 @@ export default function CampaignsPage() {
           className="flex mb-6 rounded-xl p-1 gap-1"
           style={{ background: C.sectionHd, border: `1px solid ${C.border}` }}
         >
-          {(["active", "drafts"] as const).map(t => (
+          {(["active", "drafts"] as const).map((t) => (
             <button
               key={t}
+              type="button"
               onClick={() => setTab(t)}
-              className="flex-1 flex items-center justify-center gap-2 py-2.5 rounded-lg text-sm font-medium transition-all"
+              className="flex-1 flex items-center justify-center gap-2 py-2.5 rounded-lg text-sm font-medium transition-all cursor-pointer"
               style={{
                 background: tab === t ? C.card : "transparent",
-                color:      tab === t ? C.text : C.textMuted,
-                boxShadow:  tab === t ? "0 1px 4px rgba(0,0,0,0.08)" : "none",
-                border:     tab === t ? `1px solid ${C.border}` : "1px solid transparent",
+                color: tab === t ? C.text : C.textMuted,
+                boxShadow: tab === t ? "0 1px 4px rgba(0,0,0,0.08)" : "none",
+                border:
+                  tab === t
+                    ? `1px solid ${C.border}`
+                    : "1px solid transparent",
               }}
             >
-              {t === "active"
-                ? <><CheckCircle2 size={14} /> Active ({campaigns.length})</>
-                : <><PenLine size={14} /> Drafts ({drafts.length})</>}
+              {t === "active" ? (
+                <>
+                  <CheckCircle2 size={14} /> Campaigns ({campaigns.length})
+                </>
+              ) : (
+                <>
+                  <PenLine size={14} /> Drafts ({drafts.length})
+                </>
+              )}
             </button>
           ))}
         </div>
 
-        {/* ── Active tab ── */}
+        {/* Campaigns Tab */}
         {tab === "active" && (
           <>
-            {!connected && (
+            {!authenticated && (
               <div
-                className="rounded-2xl p-10 flex flex-col items-center gap-3 text-center"
+                className="rounded-2xl p-10 flex flex-col items-center gap-4 text-center"
                 style={{ background: C.card, border: `1px solid ${C.border}` }}
               >
-                <Trophy size={28} style={{ color: C.textMuted }} />
-                <p className="text-sm font-medium" style={{ color: C.text }}>Connect a wallet</p>
-                <p className="text-xs max-w-xs" style={{ color: C.textMuted }}>
-                  Connect your Keplr wallet to see your on-chain campaigns.
+                <Trophy size={28} style={{ color: C.amber }} />
+                <div>
+                  <p className="text-sm font-semibold" style={{ color: C.text }}>
+                    Sign in to view your campaigns
+                  </p>
+                  <p
+                    className="text-xs max-w-xs mt-1"
+                    style={{ color: C.textMuted }}
+                  >
+                    Sign in with Google or email to access your embedded Stellar
+                    account and creator dashboard.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={onSignIn}
+                  className="px-6 py-2.5 rounded-full text-sm font-semibold transition-opacity hover:opacity-85 cursor-pointer"
+                  style={{ background: C.amber, color: "#FFF8F0" }}
+                >
+                  Sign In
+                </button>
+              </div>
+            )}
+
+            {authenticated && loading && (
+              <div className="flex justify-center py-16">
+                <Loader2
+                  size={20}
+                  className="animate-spin"
+                  style={{ color: C.amber }}
+                />
+              </div>
+            )}
+
+            {authenticated && !loading && error && (
+              <div
+                className="rounded-xl p-4 flex items-start gap-3"
+                style={{
+                  background: "#DC262610",
+                  border: "1px solid #DC262630",
+                }}
+              >
+                <AlertCircle
+                  size={16}
+                  className="shrink-0 mt-0.5"
+                  style={{ color: "#DC2626" }}
+                />
+                <p className="text-sm" style={{ color: "#DC2626" }}>
+                  {error}
                 </p>
               </div>
             )}
 
-            {connected && loading && (
-              <div className="flex justify-center py-16">
-                <Loader2 size={20} className="animate-spin" style={{ color: C.amber }} />
-              </div>
-            )}
-
-            {connected && !loading && error && (
-              <div
-                className="rounded-xl p-4 flex items-start gap-3"
-                style={{ background: "#DC262610", border: "1px solid #DC262630" }}
-              >
-                <AlertCircle size={16} className="shrink-0 mt-0.5" style={{ color: "#DC2626" }} />
-                <p className="text-sm" style={{ color: "#DC2626" }}>{error}</p>
-              </div>
-            )}
-
-            {connected && !loading && !error && campaigns.length === 0 && (
+            {authenticated && !loading && !error && campaigns.length === 0 && (
               <div
                 className="rounded-2xl p-10 flex flex-col items-center gap-4 text-center"
-                style={{ background: C.card, border: `1px dashed ${C.border}` }}
+                style={{
+                  background: C.card,
+                  border: `1px dashed ${C.border}`,
+                }}
               >
                 <Trophy size={28} style={{ color: C.textMuted }} />
                 <div>
-                  <p className="text-sm font-medium mb-1" style={{ color: C.text }}>No campaigns yet</p>
+                  <p
+                    className="text-sm font-medium mb-1"
+                    style={{ color: C.text }}
+                  >
+                    No campaigns yet
+                  </p>
                   <p className="text-xs max-w-xs" style={{ color: C.textMuted }}>
-                    Create your first quest campaign and deposit a reward pool for participants.
+                    Create your first Social Quest, Hackathon, Contest, or IRL
+                    Event Bounty and fund an XLM escrow pool with 0% fees.
                   </p>
                 </div>
                 <Link
                   href="/campaigns/create"
-                  className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-full text-sm font-semibold transition-opacity hover:opacity-80"
+                  className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-full text-sm font-semibold transition-opacity hover:opacity-85"
                   style={{ background: C.amber, color: "#FFF8F0" }}
                 >
                   <Plus size={14} /> Create Campaign
@@ -371,56 +652,91 @@ export default function CampaignsPage() {
               </div>
             )}
 
-            {connected && !loading && !error && campaigns.length > 0 && (
+            {authenticated && !loading && !error && campaigns.length > 0 && (
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                {campaigns.map(c => <CampaignCard key={c.id} c={c} C={C} />)}
+                {campaigns.map((c) => (
+                  <CampaignCard key={c.id} c={c} C={C} />
+                ))}
               </div>
             )}
           </>
         )}
 
-        {/* ── Drafts tab ── */}
+        {/* Drafts Tab */}
         {tab === "drafts" && (
           <>
-            {!connected && (
+            {!authenticated && (
               <div
-                className="rounded-2xl p-10 flex flex-col items-center gap-3 text-center"
+                className="rounded-2xl p-10 flex flex-col items-center gap-4 text-center"
                 style={{ background: C.card, border: `1px solid ${C.border}` }}
               >
-                <PenLine size={28} style={{ color: C.textMuted }} />
-                <p className="text-sm font-medium" style={{ color: C.text }}>Connect a wallet</p>
-                <p className="text-xs max-w-xs" style={{ color: C.textMuted }}>
-                  Drafts are saved per wallet address. Connect to see yours.
-                </p>
+                <PenLine size={28} style={{ color: C.amber }} />
+                <div>
+                  <p className="text-sm font-semibold" style={{ color: C.text }}>
+                    Sign in to view saved drafts
+                  </p>
+                  <p
+                    className="text-xs max-w-xs mt-1"
+                    style={{ color: C.textMuted }}
+                  >
+                    Drafts are saved to your account so you can resume anytime.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={onSignIn}
+                  className="px-6 py-2.5 rounded-full text-sm font-semibold transition-opacity hover:opacity-85 cursor-pointer"
+                  style={{ background: C.amber, color: "#FFF8F0" }}
+                >
+                  Sign In
+                </button>
               </div>
             )}
 
-            {connected && drafts.length === 0 && (
+            {authenticated && drafts.length === 0 && (
               <div
                 className="rounded-2xl p-10 flex flex-col items-center gap-4 text-center"
-                style={{ background: C.card, border: `1px dashed ${C.border}` }}
+                style={{
+                  background: C.card,
+                  border: `1px dashed ${C.border}`,
+                }}
               >
                 <PenLine size={28} style={{ color: C.textMuted }} />
                 <div>
-                  <p className="text-sm font-medium mb-1" style={{ color: C.text }}>No saved drafts</p>
+                  <p
+                    className="text-sm font-medium mb-1"
+                    style={{ color: C.text }}
+                  >
+                    No saved drafts
+                  </p>
                   <p className="text-xs max-w-xs" style={{ color: C.textMuted }}>
-                    Start filling out a campaign and click "Save Draft" to resume it later.
+                    Start creating a campaign and click &quot;Save Draft&quot;
+                    to pick up where you left off.
                   </p>
                 </div>
                 <Link
                   href="/campaigns/create"
                   className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-full text-sm font-semibold transition-opacity hover:opacity-80"
-                  style={{ background: C.card, color: C.text, border: `1px solid ${C.border}` }}
+                  style={{
+                    background: C.card,
+                    color: C.text,
+                    border: `1px solid ${C.border}`,
+                  }}
                 >
                   Start a campaign
                 </Link>
               </div>
             )}
 
-            {connected && drafts.length > 0 && (
+            {authenticated && drafts.length > 0 && (
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                {drafts.map(d => (
-                  <DraftCard key={d.id} draft={d} onDelete={() => deleteDraft(d.id)} C={C} />
+                {drafts.map((d) => (
+                  <DraftCard
+                    key={d.id}
+                    draft={d}
+                    onDelete={() => deleteDraft(d.id)}
+                    C={C}
+                  />
                 ))}
               </div>
             )}
@@ -429,4 +745,16 @@ export default function CampaignsPage() {
       </div>
     </div>
   );
+}
+
+function CampaignsWithPrivy() {
+  const { login } = usePrivy();
+  return <CampaignsInner onSignIn={() => login()} />;
+}
+
+export default function CampaignsPage() {
+  if (!isPrivyConfigured) {
+    return <CampaignsInner onSignIn={() => {}} />;
+  }
+  return <CampaignsWithPrivy />;
 }

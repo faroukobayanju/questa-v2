@@ -14,13 +14,13 @@ export async function POST(req: NextRequest) {
   }
 
   let title = "New Quest";
-  let platform = "Twitter";
-  let rewardInj = "0";
+  let platform = "Social Quest";
+  let rewardXlm = "0";
   try {
     const body = await req.json();
-    title      = body.title     ?? title;
-    platform   = body.platform  ?? platform;
-    rewardInj  = body.rewardInj ?? rewardInj;
+    title     = body.title     ?? title;
+    platform  = body.platform  ?? platform;
+    rewardXlm = body.rewardXlm ?? rewardXlm;
   } catch {}
 
   // Fetch all subscribers
@@ -35,12 +35,12 @@ export async function POST(req: NextRequest) {
   const html = `
     <div style="font-family:system-ui,sans-serif;max-width:480px;margin:0 auto;padding:32px 24px;background:#0D0A07;color:#F0EAE0;border-radius:12px">
       <p style="font-size:22px;font-weight:600;margin:0 0 8px;letter-spacing:-0.02em">🎯 New Quest on Questa</p>
-      <p style="color:#B8A990;font-size:14px;margin:0 0 24px">A new quest has just been published.</p>
+      <p style="color:#B8A990;font-size:14px;margin:0 0 24px">A new quest has just been published on Stellar.</p>
       <div style="background:#1A1510;border:1px solid #2A2018;border-radius:10px;padding:16px;margin-bottom:24px">
         <p style="margin:0 0 4px;font-weight:600;font-size:15px">${title}</p>
-        <p style="margin:0;color:#7A6855;font-size:13px">${platform} · ${rewardInj} INJ reward pool</p>
+        <p style="margin:0;color:#7A6855;font-size:13px">${platform} · ${rewardXlm} XLM reward pool</p>
       </div>
-      <a href="${process.env.NEXT_PUBLIC_APP_URL ?? "https://bounti.xyz"}/quests"
+      <a href="${process.env.NEXT_PUBLIC_APP_URL ?? "https://questa.xyz"}/quests"
          style="display:inline-block;background:#B9752B;color:#FFF8F0;text-decoration:none;padding:12px 24px;border-radius:999px;font-size:14px;font-weight:500">
         View Quest →
       </a>
