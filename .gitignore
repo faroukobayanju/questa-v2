@@ -9,6 +9,7 @@ dist/
 .env
 .env.local
 .env*.local
+.demo-wallets.json
 
 # Rust / Soroban
 target/

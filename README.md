@@ -1,6 +1,6 @@
-# Questa — AI-Powered Social Quest Platform on Injective
+# QUESTA v2 — AI-Powered Quests, Hackathons & IRL Check-Ins on Stellar
 
-**Questa** is a full-stack Web3 social campaign platform where brands create on-chain reward pools and participants earn INJ by completing social quests (post, follow, repost). Three autonomous AI agents handle submission verification, campaign strategy, and participant guidance — with every on-chain action logged, explainable, and reversible by the campaign creator.
+**QUESTA v2** is a full-stack Web3 campaign & rewards platform built on **Stellar (Soroban)** with **Privy embedded wallets** and **gasless Fee-Bump sponsorship**. Brands, hackathon organizers, and community hosts fund trustless XLM reward vaults on Soroban, while participants sign in with email or Google — zero wallet extensions, zero seed phrases, zero gas friction — and receive instant, AI-verified XLM payouts directly to their Stellar address.
 
 ---
 
@@ -8,299 +8,244 @@
 
 ```mermaid
 graph TB
-    subgraph Browser["Browser"]
-        UI["Next.js 16 App Router"]
-        KP["Keplr / MetaMask Wallet"]
+    subgraph Browser["Browser (Next.js 16 App Router)"]
+        UI["QUESTA v2 UI<br/>Social · Hackathon · Contest · IRL · Live QR"]
+        PRV["Privy Auth + Embedded Stellar Wallet<br/>(Ed25519 signRawHash)"]
     end
 
-    subgraph API["API Routes (Next.js server)"]
-        VER["/api/agent/verify<br/>Verifier Agent"]
+    subgraph Server["Next.js Server Routes (Privy JWT Verified)"]
+        SPN["/api/stellar/sponsor<br/>Allowlisted Fee-Bump Relayer"]
+        FCT["/api/stellar/faucet<br/>Friendbot + Activation"]
+        VER["/api/agent/verify<br/>Verifier Agent + Proof Fetchers"]
         COP["/api/agent/copilot<br/>Campaign Copilot"]
         CON["/api/agent/concierge<br/>Quest Concierge"]
-        ACT["/api/agent/actions<br/>Action Feed"]
+        GEN["/api/generate<br/>KB-Backed Post Generator"]
+        ACT["/api/agent/actions<br/>Audit & Reasoning Feed"]
+    end
+
+    subgraph Chain["Stellar Testnet (Soroban)"]
+        VLT["questa_vault Contract<br/>0% Fee · Multi-Recipient Payouts<br/>On-Chain reasoning_hash"]
+        SAC["Native XLM SAC"]
+        OP["Operator Wallet<br/>GBAES…IIX5"]
     end
 
     subgraph AI["AI / LLM"]
-        DS["DeepSeek API<br/>(deepseek-chat)"]
+        DS["DeepSeek API (deepseek-chat)<br/>+ Optional Vision LLM"]
     end
 
-    subgraph Chain["Injective Testnet (injective-888)"]
-        CT["CosmWasm Contract<br/>reward_campaign"]
-        AW["Agent Wallet<br/>inj1agent…"]
+    subgraph DB["Supabase v2 (Postgres + Storage)"]
+        TB["profiles · campaigns · campaign_secrets<br/>submissions · agent_actions · agent_config"]
+        ST["quest-proofs Storage Bucket"]
     end
 
-    subgraph DB["Supabase (Postgres)"]
-        PR["profiles"]
-        SB["submissions"]
-        CM["campaign_metadata"]
-        AA["agent_actions"]
-        AC["agent_config"]
-    end
-
-    subgraph Ext["External APIs"]
-        TW["Twitter/X API v2"]
-    end
-
-    UI -->|"query / execute"| CT
-    KP -->|"sign tx"| CT
-    UI --> VER & COP & CON & ACT
-    VER & COP & CON -->|"structured LLM calls"| DS
-    VER -->|"DistributeRewards"| AW
-    AW -->|"broadcast"| CT
-    VER & COP & CON -->|"read/write"| DB
-    CON -->|"getFollowerCount"| TW
-    ACT -->|"read"| AA
+    UI --> PRV
+    PRV -->|"signed inner XDR"| SPN
+    PRV -->|"activate / fund"| FCT
+    SPN -->|"fee-bump broadcast"| VLT
+    UI --> VER & COP & CON & GEN & ACT
+    VER & COP & CON & GEN -->|"structured Zod JSON"| DS
+    VER -->|"distribute_payouts + reasoning_hash"| OP
+    OP -->|"Soroban invoke"| VLT
+    VLT <-->|"XLM escrow & payouts"| SAC
+    VER & COP & CON & ACT -->|"service role R/W"| TB
+    UI -->|"IRL / contest photos"| ST
 ```
 
 ---
 
-## Agents
+## Live Stellar Testnet Deployment
 
-| Agent | Route | What it does |
-|---|---|---|
-| **Verifier** | `POST /api/agent/verify` | LLM-judges each submission, runs sybil heuristics (duplicate content hash, shared Twitter handle), updates `agent_verdict`, auto-distributes rewards if `auto_distribute=true` |
-| **Copilot** | `POST /api/agent/copilot` | `mode=compose` — turns a free-text brief into a full campaign config; `mode=insights` — analyses participation velocity, sentiment, recommends actions |
-| **Concierge** | `POST /api/agent/concierge` | Tool-using read-only agent on `/quests`: checks wallet eligibility, ranks quests by expected reward, explains failed criteria. Never signs. |
+| Resource | Address / Value |
+|---|---|
+| **Network** | Stellar Testnet (`Test SDF Network ; September 2015`) |
+| **Vault Contract (`questa_vault`)** | `CDUWNR6CI52US5GRPEXCXF7NHNN2LGAIXGLWRUJIUVKPKQD456NFSXXC` |
+| **Native XLM SAC** | `CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC` |
+| **Operator Public Key** | `GBAESPE6OV6TKDBENLTQU3BIICKA2O4QIM4R3XI5MNGU7ICASQFKIIX5` |
+| **Fee-Bump Sponsor Public Key** | `GDIGNIVPKHWDGEZOT6JUEQSR7XEQVMN4XDCKAXVSDLNBS6VYPQECYM6Q` |
+| **Platform Fee** | `0%` default (`fee_bps = 0`, configurable by admin up to cap) |
 
-Every agent action is:
-- **Idempotent** — `agent_actions` row inserted as `pending` before execution; confirmed/failed after
-- **Explainable** — full reasoning text stored; SHA-256 of reasoning committed as tx memo
-- **Overridable** — creator can manually approve/reject any AI verdict from the campaign admin page
+### Soroban Vault Entrypoints (`contracts/questa_vault`)
+
+| Method | Description |
+|---|---|
+| `initialize` | Sets admin, treasury, and initial `fee_bps` (default `0`) |
+| `create_campaign` | Escrows XLM SAC reward pool and registers creator + AI operator |
+| `distribute_payouts` | Creator or operator pays verified winners in one atomic tx and anchors 32-byte `reasoning_hash` |
+| `cancel_campaign` | Creator cancels an active campaign and reclaims escrowed XLM |
+| `set_fee_bps` | Admin updates configurable protocol fee in basis points |
+| `get_campaign` / `list_campaigns` / `get_payouts` / `get_stats` | Read-only vault state queries |
 
 ---
 
-## Contract
+## 4 Campaign Categories & Payout Modes
 
-| | |
-|---|---|
-| **Chain** | Injective testnet (`injective-888`) |
-| **Contract address** | `inj1ndqm2rhw55ruq49qzylvzwyvj2v9y6apc2gsd6` |
-| **Code ID** | `39567` |
-| **Agent wallet** | Set `AGENT_MNEMONIC` — run `npx tsx -e "const {PrivateKey}=require('@injectivelabs/sdk-ts'); console.log(PrivateKey.fromMnemonic(process.env.AGENT_MNEMONIC).toBech32())"` to get address |
+| Category | Proof Submitted | Verification & Anti-Sybil |
+|---|---|---|
+| **Social Quest** | X/Twitter post URL + text | Twitter oEmbed fetch, hashtag & handle checks, duplicate-text & shared-handle sybil flags |
+| **Hackathon** | Public GitHub repo + live demo + pitch | GitHub API metadata & README fetch, weighted rubric scoring |
+| **Creative Contest** | Image/design upload + description | `quest-proofs` SHA-256 photo hash dedupe + optional Vision LLM inspection |
+| **IRL Task & Live QR** | Booth check-in code (`?checkin=`) + live photo | Server-side SHA-256 check-in code match (`campaign_secrets`), photo SHA-256 dedupe, Live Event QR Studio (`/campaigns/[id]/live`) |
 
-### Contract messages
+**Payout Modes** (deterministic BigInt stroop math, zero float drift):
+- **`equal_verified`** — splits the XLM pool equally across all verified winners (remainder stroops allocated deterministically)
+- **`ranked_tiers`** — distributes percentage tiers (e.g., 50% / 30% / 20% for 1st / 2nd / 3rd) by AI score or creator rank override
+- **`lucky_draw`** — selects `N` verified winners fairly and splits the pool equally
 
-| Message | Description |
-|---|---|
-| `CreateCampaign` | Fund a campaign with INJ reward pool; optionally set `operator` (agent wallet) |
-| `JoinAndSubmit` | Participant joins + submits post URL in one tx |
-| `DistributeRewards` | Creator **or** the registered operator splits pool across participants |
-| `ClaimReward` | Participant withdraws their INJ reward |
-| `CancelCampaign` | Creator cancels and gets refunded |
+---
 
-> **Note:** The `operator` field on `CreateCampaign` enables the Verifier Agent to call `DistributeRewards` autonomously. Set it to your `AGENT_MNEMONIC` wallet address when creating campaigns.
+## AI Agents
+
+| Agent | Route | Responsibility |
+|---|---|---|
+| **Verifier** | `POST /api/agent/verify` | Fetches live proof evidence (oEmbed / GitHub / IRL code + photo SHA-256), scores submissions with DeepSeek + sybil checks, and triggers `distribute_payouts` when `auto_distribute=true` (or on creator click) |
+| **Copilot** | `POST /api/agent/copilot` | `mode=compose` converts a plain-English brief into a full campaign config, rubric, and prize tiers; `mode=insights` summarizes submission quality and velocity |
+| **Concierge** | `POST /api/agent/concierge` | Read-only participant assistant on `/quests`: checks Stellar XLM balance, ranks eligible quests, explains requirements, and logs interactions to `agent_actions` |
+| **Action Feed** | `GET /api/agent/actions` | Public transparency ledger showing every agent decision, confidence score, full reasoning, and Stellar Expert tx link |
 
 ---
 
 ## Environment Variables
 
-Create `frontend/.env.local`:
+Copy `frontend/.env.local.example` to `frontend/.env.local`:
 
 ```env
-# ── Required ─────────────────────────────────────────────────────────────────
+# ── Stellar Network & Soroban Vault ─────────────────────────
+NEXT_PUBLIC_STELLAR_NETWORK=testnet
+NEXT_PUBLIC_STELLAR_RPC_URL=https://soroban-testnet.stellar.org
+NEXT_PUBLIC_STELLAR_HORIZON_URL=https://horizon-testnet.stellar.org
+NEXT_PUBLIC_STELLAR_CONTRACT_ID=CDUWNR6CI52US5GRPEXCXF7NHNN2LGAIXGLWRUJIUVKPKQD456NFSXXC
+NEXT_PUBLIC_STELLAR_XLM_SAC_ID=CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC
 
-# DeepSeek API key — powers all three AI agents
-DEEPSEEK_API_KEY=sk-...
+# Server-only Stellar secret seeds (S... — NEVER prefix with NEXT_PUBLIC_)
+STELLAR_SPONSOR_SECRET=
+STELLAR_OPERATOR_SECRET=
 
-# Supabase project
-NEXT_PUBLIC_SUPABASE_URL=https://<project>.supabase.co
-NEXT_PUBLIC_SUPABASE_ANON_KEY=sb_publishable_...
+# ── Privy Auth + Embedded Stellar Wallets ───────────────────
+NEXT_PUBLIC_PRIVY_APP_ID=
+PRIVY_APP_SECRET=
 
-# CosmWasm contract on Injective testnet
-NEXT_PUBLIC_CONTRACT_ADDRESS=inj1ndqm2rhw55ruq49qzylvzwyvj2v9y6apc2gsd6
+# ── Supabase (v2 Postgres + quest-proofs Storage) ───────────
+NEXT_PUBLIC_SUPABASE_URL=
+NEXT_PUBLIC_SUPABASE_ANON_KEY=
+SUPABASE_SERVICE_ROLE_KEY=
 
-# ── Agent wallet (server-side only — NEVER expose client-side) ────────────────
+# ── AI Agents (DeepSeek primary + optional Vision LLM) ──────
+DEEPSEEK_API_KEY=
+AGENT_SECRET=
+GEMINI_API_KEY=
+OPENAI_API_KEY=
 
-# 24-word BIP-39 mnemonic for the agent wallet
-# The agent wallet must have ≥0.1 INJ on testnet to pay gas for auto-distribution
-AGENT_MNEMONIC=word1 word2 ... word24
-
-# Optional: protect the /api/agent/verify endpoint for cron use
-AGENT_SECRET=your-secret-here
-
-# Supabase service role key — required for idempotency writes from server routes
-SUPABASE_SERVICE_ROLE_KEY=eyJ...
-
-# ── Optional ──────────────────────────────────────────────────────────────────
-
+# ── App URL (for QR codes & links) ──────────────────────────
 NEXT_PUBLIC_APP_URL=http://localhost:3000
-TWITTER_CLIENT_ID=...
-TWITTER_CLIENT_SECRET=...
-TWITTER_BEARER_TOKEN=...
-NEXT_PUBLIC_WALLETCONNECT_PROJECT_ID=...
 ```
 
-> **Security:** `AGENT_MNEMONIC`, `DEEPSEEK_API_KEY`, `TWITTER_BEARER_TOKEN`, and `SUPABASE_SERVICE_ROLE_KEY` are server-only. They must never be prefixed with `NEXT_PUBLIC_`.
+> **Security:** `STELLAR_SPONSOR_SECRET`, `STELLAR_OPERATOR_SECRET`, `PRIVY_APP_SECRET`, `SUPABASE_SERVICE_ROLE_KEY`, `DEEPSEEK_API_KEY`, and `AGENT_SECRET` are strictly server-only.
 
 ---
 
 ## 5-Minute Local Setup
 
 ### Prerequisites
-
-- Node.js ≥ 20, npm
-- A Keplr or MetaMask wallet with testnet INJ ([faucet](https://testnet.faucet.injective.network/))
-- A [Supabase](https://supabase.com) project (free tier works)
-- A [DeepSeek API](https://platform.deepseek.com) key (free tier works)
+- Node.js `>= 20` and `npm`
+- A [Privy](https://dashboard.privy.io) app with Extended Chains (Stellar) enabled
+- A [Supabase](https://supabase.com) project
+- A [DeepSeek](https://platform.deepseek.com) API key
+- *(Optional, for rebuilding/testing the Soroban contract)* Rust + `cargo`
 
 ### Steps
 
 ```bash
-# 1. Clone and install
-git clone https://github.com/0xZorak/questa
-cd questa/frontend
+# 1. Clone and install frontend dependencies
+git clone https://github.com/faroukobayanju/questa-v2
+cd questa-v2/frontend
 npm install
 
 # 2. Configure environment
-cp .env.local.example .env.local   # or create from scratch
-# → Fill in DEEPSEEK_API_KEY, NEXT_PUBLIC_SUPABASE_*, AGENT_MNEMONIC
+cp .env.local.example .env.local
+# Fill in PRIVY_*, SUPABASE_*, STELLAR_SPONSOR_SECRET, STELLAR_OPERATOR_SECRET, DEEPSEEK_API_KEY
 
-# 3. Run Supabase migration (once)
-# → Open https://supabase.com/dashboard → SQL Editor → paste contents of:
-#    frontend/supabase/migrations/001_agent_tables.sql
-# → Run it
+# 3. Apply the Supabase v2 schema (once)
+# Open Supabase Dashboard → SQL Editor → New query → paste `supabase/v2_schema.sql` → Run
 
-# 4. Seed demo data
+# 4. Seed 3 live demo campaigns on Stellar Testnet + Supabase
 npm run seed:demo
 
 # 5. Start the dev server
 npm run dev
 ```
 
-Open **http://localhost:3000** — the app is live.
+Open **http://localhost:3000**.
 
-> The contract is already deployed at `inj1ndqm2rhw55ruq49qzylvzwyvj2v9y6apc2gsd6`. You do **not** need to redeploy unless you change the contract source.
+---
 
-### Redeploy contract (optional)
+## 3-Minute Live QR & AI Demo Script
 
-If you modify `contracts/reward_campaign/src/`:
+### Before stepping on stage
+1. Run `npm run seed:demo` in `frontend/` — creates 3 live campaigns on Soroban Testnet:
+   - **Hackathon:** *"Web3Nova x Stellar Soroban Buildathon"* (100 XLM, Ranked 50/30/20%)
+   - **IRL Task:** *"Stellar Lagos Meetup Booth Check-In"* (30 XLM, Equal Split, `auto_distribute=true`, code `STELLAR26`)
+   - **Social Quest:** *"QUESTA v2 Launch Buzz on Stellar"* (50 XLM, Equal Split, `auto_distribute=true`)
+2. Open the printed **IRL Live QR Studio** URL (`/campaigns/<irl_id>/live`) in a fullscreen tab.
+
+### Live walkthrough (3 minutes)
+1. **Zero-Friction Onboarding (30s):** Audience scans the projected QR code (or clicks Sign In on `/quests`). They sign in with Email/Google via Privy → an embedded Stellar `G...` wallet is provisioned and activated automatically. In **Profile → Stellar Wallet Hub**, show the 1-click **Testnet Faucet** and **Send / Withdraw XLM** flow (zero browser extensions).
+2. **Live IRL Check-In (45s):** Scanning the QR opens `/campaigns/<irl_id>?checkin=STELLAR26` with the check-in code pre-filled. Snap a booth photo and submit — the image is uploaded to `quest-proofs` with its SHA-256 hash recorded.
+3. **AI Verifier + Instant Soroban Payout (60s):** On `/campaigns/<irl_id>` (or `/campaigns/<social_id>`), click **Run Verifier Agent**. Watch DeepSeek approve legit attendees/posts and reject spam, invalid check-in codes, duplicate photo hashes, and duplicate-text sybils in real time. Because `auto_distribute=true`, the Operator immediately calls `distribute_payouts` on `questa_vault` with the SHA-256 `reasoning_hash` — click the Stellar Expert link to show live XLM arriving in winners' wallets.
+4. **Transparency & Copilot (45s):** Open `/agents` to inspect the full reasoning audit log and tx hashes. Optionally open `/campaigns/create` and type a 1-sentence brief into **Campaign Copilot** to watch it generate a full Hackathon rubric and prize tiers.
+
+---
+
+## Verification Suite
 
 ```bash
-# Requires: Rust nightly + wasm32 target + wasm-opt
-cd frontend
-MNEMONIC="your 24 words here" npx tsx deploy.ts
-# → .env.local is updated automatically with the new contract address
+# 1. Soroban smart contract unit tests
+cargo test --manifest-path contracts/questa_vault/Cargo.toml
+
+# 2. Frontend unit tests (Privy Stellar signing, Fee-Bump allowlist, proof fetchers, payout math)
+cd frontend && npm test
+
+# 3. ESLint + Production build
+cd frontend && npm run lint && npm run build
 ```
-
----
-
-## 3-Minute Demo Flow
-
-### Scene setup (before the demo)
-
-```bash
-# In one terminal
-cd frontend && npm run dev
-
-# In another terminal — seed fresh demo data
-npm run seed:demo
-```
-
----
-
-### Step 1 — Connect wallet & find a quest (30 sec)
-
-1. Open **http://localhost:3000/quests**
-2. In the bottom-right corner, click the **✦ Concierge** button
-3. Type: *"What quests can I join right now?"*
-4. The Quest Concierge calls `listActiveCampaigns` and `getInjBalance` live, explains eligibility, and ranks by expected reward
-5. Click the **"Questa Launch Buzz"** campaign card
-
----
-
-### Step 2 — Submit a quest entry (30 sec)
-
-1. On the campaign page, click **"Join & Submit"**
-2. Sign the transaction in Keplr/MetaMask (Injective testnet)
-3. Paste any tweet URL — e.g. `https://x.com/you/status/12345`
-4. The submission is recorded on-chain and in Supabase
-
----
-
-### Step 3 — Run the Verifier Agent live (60 sec)
-
-1. Open **http://localhost:3000/campaigns/1** while connected as the campaign creator
-2. Scroll to **"Participants"** — you'll see 5 unverified submissions (from `npm run seed:demo`)
-3. Click **"Run Verifier Agent"**
-4. Watch the verdicts populate in real time:
-   - **alice · bob · carol** → `approve` (green ✓, score 75–90)
-   - **spammer99** → `reject` (low effort, missing hashtags)
-   - **sybil** → `reject` (🚨 `duplicate_content` + `shared_twitter_handle` flags)
-5. Because `auto_distribute=true` on Campaign 1, the agent **immediately broadcasts `DistributeRewards`** — a tx hash appears
-6. Click the tx hash → opens Injective testnet explorer with the on-chain distribution proof
-
----
-
-### Step 4 — Agent transparency (30 sec)
-
-1. Open **http://localhost:3000/agents**
-2. See the full action log: agent name, decision, confidence score, full LLM reasoning, tx hash
-3. Expand the sybil row — read the exact reasoning the LLM wrote + the sybil flags that triggered rejection
-
----
-
-### Step 5 — Bonus: Campaign Copilot (30 sec)
-
-1. Open **http://localhost:3000/campaigns/create**
-2. In the sidebar, type a brief: *"Run a viral campaign to grow Injective's Twitter following"*
-3. The Copilot fills every form field automatically — title, hashtags, duration, reward pool, distribution mode
-
----
-
-## Key Design Decisions
-
-| Decision | Rationale |
-|---|---|
-| **Fail-closed verification** | Any LLM error → submission stays unverified. Errs on the side of not paying out. |
-| **Idempotency-first** | `agent_actions` row inserted as `pending` before every on-chain action — prevents duplicate broadcasts even under retry/crash. |
-| **TX_TIMEOUT ≠ retry** | If a tx times out, the agent polls `pollTxHash()` instead of re-broadcasting — avoids double-spend. |
-| **Server-only secrets** | `AGENT_MNEMONIC`, `DEEPSEEK_API_KEY`, `TWITTER_BEARER_TOKEN` never reach the browser; Next.js server components / route handlers only. |
-| **Reasoning on-chain** | SHA-256 of the agent's full reasoning is committed as the tx memo (`questa-agent:<hash16>`). The reasoning is stored in `agent_actions`. Anyone can verify the hash matches. |
-| **DeepSeek via OpenAI SDK** | Drop-in replacement — swap `baseURL` and `apiKey` to switch to GPT-4 or Claude without changing call sites. |
 
 ---
 
 ## Project Structure
 
 ```
-questa/
-├── contracts/reward_campaign/     # CosmWasm smart contract (Rust)
+questa-v2/
+├── contracts/questa_vault/         # Soroban smart contract (Rust)
 │   └── src/
-│       ├── contract.rs            # execute / query entry points
-│       ├── msg.rs                 # CreateCampaign, DistributeRewards, …
-│       ├── state.rs               # Campaign struct (with operator field)
-│       └── error.rs
+│       ├── lib.rs                  # Vault entrypoints (0% fee, verified multi-payouts)
+│       ├── types.rs                # Campaign, PayoutRecord, GlobalStats, VaultError
+│       └── test.rs                 # Soroban SDK unit tests
+├── supabase/
+│   └── v2_schema.sql               # Fresh v2 Postgres tables, RLS, quest-proofs bucket
 ├── frontend/
 │   ├── scripts/
-│   │   └── seed-demo.ts           # Demo seed script
-│   ├── supabase/migrations/
-│   │   └── 001_agent_tables.sql   # agent_actions, agent_config tables
-│   ├── src/
-│   │   ├── app/
-│   │   │   ├── page.tsx           # Dashboard (live campaigns)
-│   │   │   ├── quests/            # Quest browser + Concierge FAB
-│   │   │   ├── campaigns/
-│   │   │   │   ├── create/        # Create campaign + Copilot sidebar
-│   │   │   │   └── [id]/          # Campaign admin + Verifier + Insights
-│   │   │   ├── agents/            # Agent transparency page
-│   │   │   └── api/agent/
-│   │   │       ├── verify/        # Verifier Agent
-│   │   │       ├── copilot/       # Campaign Copilot
-│   │   │       ├── concierge/     # Quest Concierge
-│   │   │       └── actions/       # Action feed
-│   │   ├── lib/
-│   │   │   ├── errors.ts          # AppError taxonomy
-│   │   │   ├── retry.ts           # Exponential backoff with jitter
-│   │   │   ├── logger.ts          # Structured JSON route logger
-│   │   │   ├── idempotency.ts     # Supabase-backed action idempotency
-│   │   │   ├── injective.ts       # Chain helpers + pollTxHash
-│   │   │   └── agent/
-│   │   │       ├── wallet.ts      # Agent wallet (server-only)
-│   │   │       └── llm.ts         # Zod-validated DeepSeek calls
-│   │   └── components/
-│   │       ├── Toast.tsx          # Toast + useToastError hook
-│   │       └── ErrorBoundary.tsx  # React error boundary
-│   └── deploy.ts                  # Contract build + deploy script
+│   │   └── seed-demo.ts            # Stellar Testnet + Supabase 3-campaign demo seeder
+│   └── src/
+│       ├── app/
+│       │   ├── quests/             # 4-category quest directory + Concierge FAB
+│       │   ├── profile/            # Stellar Wallet Hub (Send/Withdraw, Faucet, X link)
+│       │   ├── campaigns/
+│       │   │   ├── create/         # 4-category creator + Campaign Copilot
+│       │   │   └── [id]/
+│       │   │       ├── page.tsx    # Participant submit + Creator Verifier & Payouts
+│       │   │       └── live/       # Live Event QR Studio (?checkin= auto-fill)
+│       │   ├── agents/             # AI Agent transparency & reasoning feed
+│       │   └── api/
+│       │       ├── stellar/        # Fee-Bump sponsor + Friendbot faucet
+│       │       ├── agent/          # Verifier, Copilot, Concierge, Actions
+│       │       ├── campaigns/      # Campaign metadata & secret check-in code API
+│       │       ├── submissions/    # Proof intake, photo upload, creator overrides
+│       │       └── generate/       # KB-backed AI draft post generator
+│       ├── lib/
+│       │   ├── stellar.ts          # Soroban & Horizon helpers, exact stroops math
+│       │   ├── privy-stellar.ts    # Privy extended-chain Stellar Ed25519 signing
+│       │   ├── stellar-sponsor.ts  # Allowlisted Fee-Bump sponsorship guard
+│       │   └── agent/              # Proof fetchers, BigInt payout math, operator wallet, LLM
+│       └── components/             # Header, Wallet Hub, Proof forms, Concierge, Toast
 └── README.md
 ```
 
@@ -308,7 +253,8 @@ questa/
 
 ## Links
 
-- **Injective testnet explorer:** https://testnet.explorer.injective.network/
-- **Testnet faucet:** https://testnet.faucet.injective.network/
-- **DeepSeek API:** https://platform.deepseek.com/
-- **Supabase:** https://supabase.com/
+- **Stellar Expert (Testnet):** https://stellar.expert/explorer/testnet
+- **Stellar Friendbot:** https://friendbot.stellar.org
+- **Privy Dashboard:** https://dashboard.privy.io
+- **DeepSeek API:** https://platform.deepseek.com
+- **Supabase:** https://supabase.com
