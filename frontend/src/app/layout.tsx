@@ -13,11 +13,14 @@ const outfit = Outfit({
   display: "swap",
 });
 
+const APP_URL = process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000";
+
 export const metadata: Metadata = {
-  metadataBase: new URL("https://questa-inj.vercel.app"),
-  title: "Questa — Injective Testnet",
-  description: "AI-powered quest campaigns with trustless INJ rewards on Injective",
-  applicationName: "Questa",
+  metadataBase: new URL(APP_URL),
+  title: "QUESTA v2 — AI-Powered Quests on Stellar",
+  description:
+    "AI-verified Social Quests, Hackathons, Contests, and IRL Check-Ins with gasless Privy Stellar wallets and instant XLM payouts on Soroban.",
+  applicationName: "QUESTA",
   // Single logo file served from public/questa-logo.png drives the tab favicon,
   // the link-share preview (Open Graph), and the X/Twitter card.
   icons: {
@@ -27,16 +30,18 @@ export const metadata: Metadata = {
   },
   openGraph: {
     type: "website",
-    siteName: "Questa",
-    title: "Questa — AI-powered quests on Injective",
-    description: "AI-powered quest campaigns with trustless INJ rewards on Injective.",
-    url: "https://questa-inj.vercel.app",
-    images: [{ url: "/questa-logo.png", width: 1254, height: 1254, alt: "Questa" }],
+    siteName: "QUESTA",
+    title: "QUESTA v2 — AI-Powered Quests on Stellar",
+    description:
+      "AI-verified Social Quests, Hackathons, Contests, and IRL Check-Ins with gasless Privy Stellar wallets and instant XLM payouts on Soroban.",
+    url: APP_URL,
+    images: [{ url: "/questa-logo.png", width: 1254, height: 1254, alt: "QUESTA" }],
   },
   twitter: {
     card: "summary_large_image",
-    title: "Questa — AI-powered quests on Injective",
-    description: "AI-powered quest campaigns with trustless INJ rewards on Injective.",
+    title: "QUESTA v2 — AI-Powered Quests on Stellar",
+    description:
+      "AI-verified Social Quests, Hackathons, Contests, and IRL Check-Ins with gasless Privy Stellar wallets and instant XLM payouts on Soroban.",
     images: ["/questa-logo.png"],
   },
 };

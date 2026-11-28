@@ -144,8 +144,15 @@ function ProfileContent() {
 
   // Hydrate form fields when store profile loads
   useEffect(() => {
-    setNameInput(displayName ?? "");
-    setAvatarInput(avatarUrl ?? "");
+    let cancelled = false;
+    Promise.resolve().then(() => {
+      if (cancelled) return;
+      setNameInput(displayName ?? "");
+      setAvatarInput(avatarUrl ?? "");
+    });
+    return () => {
+      cancelled = true;
+    };
   }, [displayName, avatarUrl]);
 
   // Sync Privy-linked Twitter handle to /api/profile whenever it updates
@@ -186,14 +193,18 @@ function ProfileContent() {
 
   // Load earned rewards from Supabase submissions + verify against Soroban payouts
   useEffect(() => {
-    if (!stellarAddress) {
-      setRewards([]);
-      return;
-    }
     let cancelled = false;
-    setLoadingRewards(true);
+    if (!stellarAddress) {
+      Promise.resolve().then(() => {
+        if (!cancelled) setRewards([]);
+      });
+      return () => {
+        cancelled = true;
+      };
+    }
 
     (async () => {
+      setLoadingRewards(true);
       try {
         const [subs, campaigns] = await Promise.all([
           getWalletSubmissions(stellarAddress),

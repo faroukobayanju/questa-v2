@@ -11,7 +11,7 @@
  * Wire up: Wrap your app (or Providers) with <ToastProvider>.
  */
 import React, {
-  createContext, useCallback, useContext, useEffect, useRef, useState,
+  createContext, useCallback, useContext, useEffect, useRef, useState, useSyncExternalStore,
 } from "react";
 import { createPortal } from "react-dom";
 import { CheckCircle2, XCircle, Info, X, AlertTriangle } from "lucide-react";
@@ -197,12 +197,12 @@ function ToastEntry({
 
 // ── Provider ─────────────────────────────────────────────────────────────────
 
+const emptySubscribe = () => () => {};
+
 export function ToastProvider({ children }: { children: React.ReactNode }) {
   const { dark } = useTheme();
   const [toasts, setToasts] = useState<ToastItem[]>([]);
-  const [mounted, setMounted] = useState(false);
-
-  useEffect(() => { setMounted(true); }, []);
+  const mounted = useSyncExternalStore(emptySubscribe, () => true, () => false);
 
   const dismiss = useCallback((id: string) => {
     setToasts(prev => prev.filter(t => t.id !== id));

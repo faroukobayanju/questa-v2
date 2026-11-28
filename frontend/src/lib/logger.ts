@@ -7,7 +7,7 @@
  * Usage:
  *   const log = createRouteLogger("/api/agent/verify");
  *   log.info("Starting verification", { campaignId: 5 });
- *   log.error("LLM failed", err, { wallet: "inj1…" });
+ *   log.error("LLM failed", err, { wallet: "G…" });
  */
 import { isAppError } from "./errors";
 

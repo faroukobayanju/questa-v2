@@ -139,10 +139,12 @@ function QuestCard({
   q,
   joined,
   dark,
+  nowSec,
 }: {
   q: MergedQuest;
   joined: boolean;
   dark: boolean;
+  nowSec: number;
 }) {
   const card = dark ? "#14100C" : "#FFFFFF";
   const border = dark ? "#241D16" : "#E2DAC8";
@@ -156,7 +158,6 @@ function QuestCard({
   const payoutStyle = PAYOUT_STYLE[q.payoutMode] ?? PAYOUT_STYLE.equal_verified;
   const PayoutIcon = payoutStyle.Icon;
 
-  const nowSec = Math.floor(Date.now() / 1000);
   const ended =
     q.status.toLowerCase() !== "active" || (q.endsAt > 0 && q.endsAt <= nowSec);
   const spotsLeft = Math.max(0, q.maxParticipants - q.participantCount);
@@ -413,18 +414,22 @@ function QuestConcierge({
   const muted = dark ? "#8A7968" : "#7A5D36";
   const inputBg = dark ? "#0D0A07" : "#F5F0E8";
 
-  useEffect(() => {
-    if (open && messages.length === 0) {
-      setMessages([
-        {
-          role: "assistant",
-          content: stellarAddress
-            ? "Hi! I'm your Stellar Quest Concierge. I can check your XLM eligibility across Hackathons, IRL Tasks, Contests, and Social Quests, compare rewards, and review your past submissions. What can I help you find?"
-            : "Hi! I'm your Stellar Quest Concierge. Ask me about active Hackathons, IRL Tasks, Contests, or Social Quests on QUESTA — or sign in so I can check your XLM balance and personalized eligibility!",
-        },
-      ]);
-    }
-  }, [open, messages.length, stellarAddress]);
+  const handleToggleOpen = () => {
+    setOpen((wasOpen) => {
+      const nextOpen = !wasOpen;
+      if (nextOpen && messages.length === 0) {
+        setMessages([
+          {
+            role: "assistant",
+            content: stellarAddress
+              ? "Hi! I'm your Stellar Quest Concierge. I can check your XLM eligibility across Hackathons, IRL Tasks, Contests, and Social Quests, compare rewards, and review your past submissions. What can I help you find?"
+              : "Hi! I'm your Stellar Quest Concierge. Ask me about active Hackathons, IRL Tasks, Contests, or Social Quests on QUESTA — or sign in so I can check your XLM balance and personalized eligibility!",
+          },
+        ]);
+      }
+      return nextOpen;
+    });
+  };
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: "smooth" });
@@ -481,7 +486,7 @@ function QuestConcierge({
       {/* Floating Action Button */}
       <button
         type="button"
-        onClick={() => setOpen((o) => !o)}
+        onClick={handleToggleOpen}
         className="fixed bottom-6 right-6 z-[9990] flex items-center gap-2.5 rounded-full shadow-2xl transition-transform hover:scale-105 active:scale-95 cursor-pointer"
         style={{
           background: "linear-gradient(135deg, #B9752B, #9A5E1E)",
@@ -740,19 +745,32 @@ export default function QuestsPage() {
     };
   }, []);
 
+  const [nowSec] = useState(() => Math.floor(Date.now() / 1000));
+
   // Load joined campaign IDs for the signed-in Stellar address
   useEffect(() => {
+    let cancelled = false;
     if (!stellarAddress) {
-      setJoinedIds([]);
-      return;
+      Promise.resolve().then(() => {
+        if (!cancelled) setJoinedIds([]);
+      });
+      return () => {
+        cancelled = true;
+      };
     }
     getWalletSubmissions(stellarAddress)
-      .then((subs) => setJoinedIds(subs.map((s) => s.campaign_id)))
-      .catch(() => setJoinedIds([]));
+      .then((subs) => {
+        if (!cancelled) setJoinedIds(subs.map((s) => s.campaign_id));
+      })
+      .catch(() => {
+        if (!cancelled) setJoinedIds([]);
+      });
+    return () => {
+      cancelled = true;
+    };
   }, [stellarAddress]);
 
   const { available, joined, joinedCount } = useMemo(() => {
-    const nowSec = Math.floor(Date.now() / 1000);
     const qLower = search.trim().toLowerCase();
 
     const matchesFilter = (q: MergedQuest) => {
@@ -784,7 +802,7 @@ export default function QuestsPage() {
     const jCount = quests.filter((q) => joinedIds.includes(q.id)).length;
 
     return { available: avail, joined: jnd, joinedCount: jCount };
-  }, [quests, joinedIds, search, categoryFilter]);
+  }, [quests, joinedIds, search, categoryFilter, nowSec]);
 
   const displayed = tab === "joined" ? joined : available;
 
@@ -964,6 +982,7 @@ export default function QuestsPage() {
                 q={q}
                 joined={joinedIds.includes(q.id)}
                 dark={dark}
+                nowSec={nowSec}
               />
             ))}
           </div>

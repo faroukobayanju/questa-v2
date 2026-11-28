@@ -409,8 +409,13 @@ function CampaignAdminContent({
     }
   }, [campaignId]);
 
+  const [nowSec] = useState(() => Math.floor(Date.now() / 1000));
+
   useEffect(() => {
-    loadAll();
+    const id = setTimeout(() => {
+      void loadAll();
+    }, 0);
+    return () => clearTimeout(id);
   }, [loadAll]);
 
   const creatorAddress = onChain?.creator || meta?.creator_wallet || "";
@@ -795,7 +800,7 @@ function CampaignAdminContent({
     ? "distributed"
     : isCancelled
       ? "cancelled"
-      : onChain && Math.floor(Date.now() / 1000) > onChain.ends_at
+      : onChain && nowSec > onChain.ends_at
         ? "ended"
         : submissions.length >= maxParticipants
           ? "filled"

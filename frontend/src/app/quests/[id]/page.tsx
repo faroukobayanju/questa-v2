@@ -305,9 +305,14 @@ function QuestDetailInner({
 
   // Auto-fill check-in code whenever ?checkin= query param is present
   useEffect(() => {
-    if (checkinFromUrl) {
-      setCheckinCode(checkinFromUrl);
-    }
+    if (!checkinFromUrl) return;
+    let cancelled = false;
+    Promise.resolve().then(() => {
+      if (!cancelled) setCheckinCode(checkinFromUrl);
+    });
+    return () => {
+      cancelled = true;
+    };
   }, [checkinFromUrl]);
 
   // Clean up object URL for photo preview
@@ -366,8 +371,13 @@ function QuestDetailInner({
     [campaignId],
   );
 
+  const [nowSec] = useState(() => Math.floor(Date.now() / 1000));
+
   useEffect(() => {
-    void loadCampaignData();
+    const id = setTimeout(() => {
+      void loadCampaignData();
+    }, 0);
+    return () => clearTimeout(id);
   }, [loadCampaignData]);
 
   // Current user's submission
@@ -421,7 +431,6 @@ function QuestDetailInner({
     maxParticipants > 0 ? Math.max(0, maxParticipants - participantCount) : 999;
   const endsAt = onChain?.ends_at ?? 0;
   const status = onChain?.status ?? "Active";
-  const nowSec = Math.floor(Date.now() / 1000);
   const isEnded =
     status.toLowerCase() !== "active" || (endsAt > 0 && endsAt <= nowSec);
   const isFull = maxParticipants > 0 && spotsLeft <= 0;

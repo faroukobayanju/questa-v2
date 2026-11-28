@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import Link from "next/link";
 import { ArrowRight, Loader2 } from "lucide-react";
 import { useTheme } from "@/store/theme";
 import { supabase } from "@/lib/supabase";
@@ -87,7 +88,7 @@ export default function FooterSection() {
           Create a Hackathon, IRL Event, Contest, or Social Quest — deposit your XLM pool, and let Questa settle payouts automatically on Stellar.
         </p>
 
-        <a
+        <Link
           data-reveal
           data-delay="3"
           href="/campaigns/create"
@@ -95,7 +96,7 @@ export default function FooterSection() {
           style={{ background: "#B9752B", color: "#FFF8F0" }}
         >
           Start creating <ArrowRight size={15} />
-        </a>
+        </Link>
       </section>
 
       {/* ── Footer ───────────────────────────────────────────────────── */}

@@ -132,9 +132,9 @@ body {
   transition-delay: 480ms;
 }
 
-/* ─── Injective anime explosion aura ───────────────────────────────────────── */
+/* ─── Stellar radiant aura ─────────────────────────────────────────────────── */
 
-@keyframes questa-injective-aura {
+@keyframes questa-stellar-aura {
 
   0%,
   100% {
@@ -171,9 +171,9 @@ body {
   }
 }
 
-.questa-injective-aura {
+.questa-stellar-aura {
   display: inline-block;
-  animation: questa-injective-aura 2.4s ease-in-out infinite;
+  animation: questa-stellar-aura 2.4s ease-in-out infinite;
   will-change: text-shadow, color, letter-spacing;
   font-weight: 500;
 }
@@ -194,7 +194,7 @@ body {
     transition: none;
   }
 
-  .questa-injective-aura {
+  .questa-stellar-aura {
     animation: none;
     color: #F59E0B;
   }

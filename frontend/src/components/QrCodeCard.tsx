@@ -30,11 +30,8 @@ export default function QrCodeCard({
   const [copied, setCopied] = useState(false);
 
   useEffect(() => {
+    if (!url) return;
     let cancelled = false;
-    if (!url) {
-      setDataUrl(null);
-      return;
-    }
 
     QRCode.toDataURL(url, {
       width: Math.max(size * 2, 480),
@@ -62,6 +59,8 @@ export default function QrCodeCard({
     };
   }, [url, size]);
 
+  const activeDataUrl = url ? dataUrl : null;
+
   const handleCopy = async () => {
     try {
       await navigator.clipboard.writeText(url);
@@ -73,9 +72,9 @@ export default function QrCodeCard({
   };
 
   const handleDownload = () => {
-    if (!dataUrl) return;
+    if (!activeDataUrl) return;
     const link = document.createElement("a");
-    link.href = dataUrl;
+    link.href = activeDataUrl;
     link.download = filename.endsWith(".png") ? filename : `${filename}.png`;
     document.body.appendChild(link);
     link.click();
@@ -126,10 +125,10 @@ export default function QrCodeCard({
               {error}
             </p>
           </div>
-        ) : dataUrl ? (
+        ) : activeDataUrl ? (
           // eslint-disable-next-line @next/next/no-img-element
           <img
-            src={dataUrl}
+            src={activeDataUrl}
             alt={`QR code for ${url}`}
             width={size}
             height={size}

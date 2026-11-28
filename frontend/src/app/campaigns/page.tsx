@@ -369,93 +369,96 @@ function CampaignsInner({ onSignIn }: { onSignIn: () => void }) {
   const [error, setError] = useState("");
 
   useEffect(() => {
-    if (!stellarAddress) {
-      setCampaigns([]);
-      return;
-    }
-
     let cancelled = false;
-    setLoading(true);
-    setError("");
+    Promise.resolve().then(() => {
+      if (cancelled) return;
+      if (!stellarAddress) {
+        setCampaigns([]);
+        return;
+      }
 
-    Promise.all([
-      fetch(`/api/campaigns?creator=${encodeURIComponent(stellarAddress)}`)
-        .then((r) => (r.ok ? r.json() : { campaigns: [] }))
-        .then((d) => (Array.isArray(d?.campaigns) ? (d.campaigns as CampaignRow[]) : []))
-        .catch(() => [] as CampaignRow[]),
-      queryVaultStats()
-        .then((stats) => Math.max(0, stats.total_campaigns - 100))
-        .catch(() => 0)
-        .then((startAfter) => queryVaultCampaigns(100, startAfter))
-        .then((list) => list.filter((c) => c.creator === stellarAddress))
-        .catch(() => [] as OnChainCampaign[]),
-    ])
-      .then(([dbRows, onChainRows]) => {
-        if (cancelled) return;
-        const dbById = new Map<number, CampaignRow>();
-        for (const row of dbRows) {
-          dbById.set(row.campaign_id, row);
-        }
+      setLoading(true);
+      setError("");
 
-        const mergedMap = new Map<number, MergedCreatorCampaign>();
+      Promise.all([
+        fetch(`/api/campaigns?creator=${encodeURIComponent(stellarAddress)}`)
+          .then((r) => (r.ok ? r.json() : { campaigns: [] }))
+          .then((d) => (Array.isArray(d?.campaigns) ? (d.campaigns as CampaignRow[]) : []))
+          .catch(() => [] as CampaignRow[]),
+        queryVaultStats()
+          .then((stats) => Math.max(0, stats.total_campaigns - 100))
+          .catch(() => 0)
+          .then((startAfter) => queryVaultCampaigns(100, startAfter))
+          .then((list) => list.filter((c) => c.creator === stellarAddress))
+          .catch(() => [] as OnChainCampaign[]),
+      ])
+        .then(([dbRows, onChainRows]) => {
+          if (cancelled) return;
+          const dbById = new Map<number, CampaignRow>();
+          for (const row of dbRows) {
+            dbById.set(row.campaign_id, row);
+          }
 
-        for (const oc of onChainRows) {
-          const meta = dbById.get(oc.id);
-          const validCat: CampaignCategory =
-            meta?.category ??
-            (["social", "hackathon", "contest", "irl"].includes(oc.category)
-              ? (oc.category as CampaignCategory)
-              : "social");
+          const mergedMap = new Map<number, MergedCreatorCampaign>();
 
-          mergedMap.set(oc.id, {
-            id: oc.id,
-            title: meta?.title || oc.title,
-            description: meta?.description || "",
-            orgName: meta?.org_name ?? null,
-            category: validCat,
-            payoutMode: meta?.payout_mode ?? "equal_verified",
-            poolXlm: stroopsToXlm(oc.reward_pool),
-            maxParticipants: oc.max_participants,
-            createdAtSec: oc.created_at,
-            endsAtSec: oc.ends_at,
-            status: oc.status,
-          });
-        }
+          for (const oc of onChainRows) {
+            const meta = dbById.get(oc.id);
+            const validCat: CampaignCategory =
+              meta?.category ??
+              (["social", "hackathon", "contest", "irl"].includes(oc.category)
+                ? (oc.category as CampaignCategory)
+                : "social");
 
-        // Also include any DB-only campaigns if Soroban query returned partial
-        for (const meta of dbRows) {
-          if (!mergedMap.has(meta.campaign_id)) {
-            mergedMap.set(meta.campaign_id, {
-              id: meta.campaign_id,
-              title: meta.title,
-              description: meta.description || "",
-              orgName: meta.org_name ?? null,
-              category: meta.category,
-              payoutMode: meta.payout_mode,
-              poolXlm: 0,
-              maxParticipants: 0,
-              createdAtSec: Math.floor(
-                new Date(meta.created_at).getTime() / 1000,
-              ),
-              endsAtSec: 0,
-              status: meta.distribute_tx_hash ? "Distributed" : "Active",
+            mergedMap.set(oc.id, {
+              id: oc.id,
+              title: meta?.title || oc.title,
+              description: meta?.description || "",
+              orgName: meta?.org_name ?? null,
+              category: validCat,
+              payoutMode: meta?.payout_mode ?? "equal_verified",
+              poolXlm: stroopsToXlm(oc.reward_pool),
+              maxParticipants: oc.max_participants,
+              createdAtSec: oc.created_at,
+              endsAtSec: oc.ends_at,
+              status: oc.status,
             });
           }
-        }
 
-        const list = Array.from(mergedMap.values()).sort((a, b) => b.id - a.id);
-        setCampaigns(list);
-      })
-      .catch((e) => {
-        if (!cancelled) {
-          setError(
-            `Failed to load campaigns: ${e instanceof Error ? e.message : "unknown error"}`,
-          );
-        }
-      })
-      .finally(() => {
-        if (!cancelled) setLoading(false);
-      });
+          // Also include any DB-only campaigns if Soroban query returned partial
+          for (const meta of dbRows) {
+            if (!mergedMap.has(meta.campaign_id)) {
+              mergedMap.set(meta.campaign_id, {
+                id: meta.campaign_id,
+                title: meta.title,
+                description: meta.description || "",
+                orgName: meta.org_name ?? null,
+                category: meta.category,
+                payoutMode: meta.payout_mode,
+                poolXlm: 0,
+                maxParticipants: 0,
+                createdAtSec: Math.floor(
+                  new Date(meta.created_at).getTime() / 1000,
+                ),
+                endsAtSec: 0,
+                status: meta.distribute_tx_hash ? "Distributed" : "Active",
+              });
+            }
+          }
+
+          const list = Array.from(mergedMap.values()).sort((a, b) => b.id - a.id);
+          setCampaigns(list);
+        })
+        .catch((e) => {
+          if (!cancelled) {
+            setError(
+              `Failed to load campaigns: ${e instanceof Error ? e.message : "unknown error"}`,
+            );
+          }
+        })
+        .finally(() => {
+          if (!cancelled) setLoading(false);
+        });
+    });
 
     return () => {
       cancelled = true;
@@ -463,16 +466,23 @@ function CampaignsInner({ onSignIn }: { onSignIn: () => void }) {
   }, [stellarAddress]);
 
   useEffect(() => {
-    if (!stellarAddress) {
-      setDrafts([]);
-      return;
-    }
-    try {
-      const raw = localStorage.getItem(DRAFTS_KEY(stellarAddress));
-      setDrafts(raw ? JSON.parse(raw) : []);
-    } catch {
-      setDrafts([]);
-    }
+    let cancelled = false;
+    Promise.resolve().then(() => {
+      if (cancelled) return;
+      if (!stellarAddress) {
+        setDrafts([]);
+        return;
+      }
+      try {
+        const raw = localStorage.getItem(DRAFTS_KEY(stellarAddress));
+        setDrafts(raw ? JSON.parse(raw) : []);
+      } catch {
+        setDrafts([]);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
   }, [stellarAddress]);
 
   const deleteDraft = (id: string) => {

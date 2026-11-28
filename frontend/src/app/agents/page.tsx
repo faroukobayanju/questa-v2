@@ -419,7 +419,10 @@ export default function AgentsPage() {
   }, [filter, campaignFilter]);
 
   useEffect(() => {
-    void fetchActions();
+    const id = setTimeout(() => {
+      void fetchActions();
+    }, 0);
+    return () => clearTimeout(id);
   }, [fetchActions]);
 
   return (

@@ -2012,20 +2012,27 @@ function CreateCampaignContent() {
   // Load saved draft if ?draft=...
   useEffect(() => {
     if (!draftId || !stellarAddress) return;
-    try {
-      const raw = localStorage.getItem(DRAFTS_KEY(stellarAddress));
-      if (!raw) return;
-      const drafts: CampaignDraft[] = JSON.parse(raw);
-      const found = drafts.find((d) => d.id === draftId);
-      if (!found) return;
-      setFormRaw((prev) => ({
-        ...prev,
-        ...(found.form as Partial<CampaignFormState>),
-      }));
-      setStep(found.step);
-    } catch {
-      // Ignore corrupt storage
-    }
+    let cancelled = false;
+    Promise.resolve().then(() => {
+      if (cancelled) return;
+      try {
+        const raw = localStorage.getItem(DRAFTS_KEY(stellarAddress));
+        if (!raw) return;
+        const drafts: CampaignDraft[] = JSON.parse(raw);
+        const found = drafts.find((d) => d.id === draftId);
+        if (!found) return;
+        setFormRaw((prev) => ({
+          ...prev,
+          ...(found.form as Partial<CampaignFormState>),
+        }));
+        setStep(found.step);
+      } catch {
+        // Ignore corrupt storage
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
   }, [draftId, stellarAddress]);
 
   const set = <K extends keyof CampaignFormState>(
