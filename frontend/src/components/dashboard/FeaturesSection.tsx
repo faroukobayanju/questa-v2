@@ -1,10 +1,11 @@
 "use client";
+
 import { useTheme } from "@/store/theme";
 
 const FEATURES = [
   {
     title: "AI Verification",
-    body: "Every submission is automatically scored by the Verifier Agent — detecting spam, duplicate content, and sybil wallets before rewards are distributed.",
+    body: "Every submission — Social Quests, Hackathons, Contests, and IRL check-ins — is scored by the Verifier Agent, detecting spam, duplicate proof, and sybil wallets automatically.",
     detail: [
       { label: "Engine",    value: "DeepSeek AI"  },
       { label: "Detection", value: "Sybil + Spam" },
@@ -12,7 +13,7 @@ const FEATURES = [
   },
   {
     title: "Campaign Copilot",
-    body: "Get real-time AI insights on participation trends, fill rate velocity, and actionable recommendations — directly in your campaign dashboard.",
+    body: "Get real-time AI insights on participation trends, rubric performance, and actionable recommendations — directly in your campaign dashboard.",
     detail: [
       { label: "Insights",  value: "Live analytics" },
       { label: "Available", value: "Creators only"  },
@@ -27,26 +28,26 @@ const FEATURES = [
     ],
   },
   {
-    title: "Onchain Rewards",
-    body: "Earn INJ for authentic engagement. All transactions are transparent and verifiable — every payout recorded immutably on the Injective blockchain.",
+    title: "Instant XLM Rewards",
+    body: "Earn native XLM for verified contributions. Every payout settles transparently on Stellar in ~5 seconds with verifiable on-chain proof.",
     detail: [
-      { label: "Network",       value: "Injective"  },
-      { label: "Distribution",  value: "Automatic"  },
+      { label: "Network",  value: "Stellar (~5s)" },
+      { label: "Payouts",  value: "Automated XLM" },
     ],
   },
   {
-    title: "AI Tweet Generation",
-    body: "Participants generate campaign-aligned tweets using the creator's knowledge base — authentic content that hits required hashtags every time.",
+    title: "Zero-Friction Sign In",
+    body: "Sign in with email, Google, or X via Privy. Your embedded Stellar wallet is provisioned automatically and gas fees are sponsored via Stellar Fee-Bump.",
     detail: [
-      { label: "Powered by", value: "DeepSeek AI" },
-      { label: "Alignment",  value: "Campaign KB" },
+      { label: "Auth",     value: "Privy Embedded" },
+      { label: "Gas Fees", value: "0 XLM (Sponsored)" },
     ],
   },
   {
-    title: "Fully Decentralized",
-    body: "No central authority controls your rewards. CosmWasm smart contracts ensure fair distribution — your earnings governed entirely by code.",
+    title: "Trustless Soroban Escrow",
+    body: "Campaign budgets live in an audited Soroban smart contract on Stellar. No manual custody — payouts are governed transparently by code and verifiable hashes.",
     detail: [
-      { label: "Architecture", value: "CosmWasm"      },
+      { label: "Architecture", value: "Soroban Vault"  },
       { label: "Distribution", value: "Smart contract" },
     ],
   },
@@ -59,38 +60,36 @@ export default function FeaturesSection() {
   const h2Color = dark ? "#F0EAE0" : "#1A0D00";
   const bodyTxt = dark ? "#B8A990" : "#6B4C2A";
 
-  // Glass card tokens
   const glassCard: React.CSSProperties = {
-    background:             dark
+    background: dark
       ? "linear-gradient(135deg, rgba(255,255,255,0.055) 0%, rgba(255,255,255,0.02) 100%)"
       : "linear-gradient(135deg, rgba(255,255,255,0.75) 0%, rgba(255,255,255,0.45) 100%)",
-    backdropFilter:         "blur(20px)",
-    WebkitBackdropFilter:   "blur(20px)",
-    border:                 dark
+    backdropFilter:       "blur(20px)",
+    WebkitBackdropFilter: "blur(20px)",
+    border: dark
       ? "1px solid rgba(255,255,255,0.09)"
       : "1px solid rgba(255,255,255,0.65)",
-    boxShadow:              dark
+    boxShadow: dark
       ? "0 8px 32px rgba(0,0,0,0.35), inset 0 1px 0 rgba(255,255,255,0.07)"
       : "0 8px 32px rgba(0,0,0,0.07), inset 0 1px 0 rgba(255,255,255,0.9)",
-    borderRadius:           "18px",
-    padding:                "24px",
+    borderRadius: "18px",
+    padding:      "24px",
   };
 
   const glassInner: React.CSSProperties = {
-    background:           dark
+    background: dark
       ? "rgba(0,0,0,0.25)"
       : "rgba(255,255,255,0.4)",
     backdropFilter:       "blur(8px)",
     WebkitBackdropFilter: "blur(8px)",
-    border:               dark
+    border: dark
       ? "1px solid rgba(255,255,255,0.06)"
       : "1px solid rgba(0,0,0,0.05)",
-    borderRadius:         "12px",
-    padding:              "12px",
-    marginTop:            "auto",
+    borderRadius: "12px",
+    padding:      "12px",
+    marginTop:    "auto",
   };
 
-  // Mesh gradient blob for the section bg
   const meshBg = dark
     ? "radial-gradient(ellipse 80% 50% at 20% 40%, rgba(185,117,43,0.08) 0%, transparent 60%), radial-gradient(ellipse 60% 40% at 80% 70%, rgba(173,198,163,0.06) 0%, transparent 60%)"
     : "radial-gradient(ellipse 80% 50% at 20% 40%, rgba(185,117,43,0.10) 0%, transparent 60%), radial-gradient(ellipse 60% 40% at 80% 70%, rgba(173,198,163,0.12) 0%, transparent 60%)";
@@ -100,7 +99,6 @@ export default function FeaturesSection() {
       className="px-4 md:px-8 lg:px-16 py-20 relative overflow-hidden"
       style={{ background: bg }}
     >
-      {/* Background mesh blobs */}
       <div className="absolute inset-0 pointer-events-none" style={{ background: meshBg }} />
 
       <div data-reveal className="text-center mb-14 relative">
@@ -108,10 +106,10 @@ export default function FeaturesSection() {
           className="mb-3"
           style={{ fontSize: "clamp(32px, 5vw, 52px)", fontWeight: 600, letterSpacing: "-0.02em", color: h2Color }}
         >
-          Built for Injective
+          Built for Stellar
         </h2>
         <p className="text-base max-w-xl mx-auto" style={{ color: bodyTxt }}>
-          Everything you need to run transparent reward campaigns and generate content that actually performs.
+          Everything you need to run Hackathons, IRL Events, Contests, and Social Quests with instant XLM payouts.
         </p>
       </div>
 

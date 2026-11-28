@@ -3,13 +3,14 @@ import { useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Sun, Moon, Menu, X } from "lucide-react";
-import WalletButton from "@/components/WalletButton";
+import AccountMenu from "@/components/AccountMenu";
 import { useTheme } from "@/store/theme";
 
 const NAV_LINKS = [
   { label: "Profile",   href: "/profile"   },
   { label: "Quests",    href: "/quests"    },
   { label: "Campaigns", href: "/campaigns" },
+  { label: "Agents",    href: "/agents"    },
 ];
 
 export default function AppNav() {
@@ -82,7 +83,7 @@ export default function AppNav() {
           >
             {dark ? <Sun size={15} /> : <Moon size={15} />}
           </button>
-          <WalletButton variant="dark" />
+          <AccountMenu variant={dark ? "dark" : "light"} />
           {/* Mobile menu toggle */}
           <button
             onClick={() => setMenuOpen(o => !o)}

@@ -1,8 +1,9 @@
 "use client";
+
 import { useState, useEffect } from "react";
 import { ArrowRight, Sun, Moon, Menu, X } from "lucide-react";
 import Link from "next/link";
-import WalletButton from "@/components/WalletButton";
+import AccountMenu from "@/components/AccountMenu";
 import DashboardCard from "@/components/dashboard/DashboardCard";
 import FeaturesSection from "@/components/dashboard/FeaturesSection";
 import FAQSection from "@/components/dashboard/FAQSection";
@@ -14,6 +15,7 @@ const NAV_LINKS = [
   { label: "Features",     href: "#features"         },
   { label: "For Brands",   href: "/campaigns/create" },
   { label: "For Creators", href: "/quests"           },
+  { label: "Agents",       href: "/agents"           },
   { label: "FAQ",          href: "#faq"              },
 ];
 
@@ -29,14 +31,14 @@ export default function Home() {
   }, []);
 
   // Palette tokens — light vs dark warm
-  const bg          = dark ? "#0D0A07"  : "#F5F0E8";
-  const headColor   = dark ? "#F0EAE0"  : "#180E02";
-  const bodyColor   = dark ? "#B8A990"  : "#4A3520";
-  const subColor    = dark ? "#7A6855"  : "#6B4C2A";
-  const h2Color     = dark ? "#F0EAE0"  : "#180E02";
-  const tagBg       = dark ? "#1C1510"  : "#DDD6C5";
-  const tagColor    = dark ? "#B8A990"  : "#8C6A3A";
-  const tagBorder   = dark ? "#B8A990"  : "#8C6A3A";
+  const bg        = dark ? "#0D0A07" : "#F5F0E8";
+  const headColor = dark ? "#F0EAE0" : "#180E02";
+  const bodyColor = dark ? "#B8A990" : "#4A3520";
+  const subColor  = dark ? "#7A6855" : "#6B4C2A";
+  const h2Color   = dark ? "#F0EAE0" : "#180E02";
+  const tagBg     = dark ? "#1C1510" : "#DDD6C5";
+  const tagColor  = dark ? "#B8A990" : "#8C6A3A";
+  const tagBorder = dark ? "#B8A990" : "#8C6A3A";
 
   return (
     <div style={{ fontFamily: "var(--font-outfit), 'Helvetica Neue', system-ui, sans-serif" }}>
@@ -47,11 +49,11 @@ export default function Home() {
       <nav
         className="fixed top-0 left-0 right-0 z-50 rb-anim-fade-in"
         style={{
-          background:         scrolled || menuOpen ? "rgba(13,10,7,0.92)" : "transparent",
-          backdropFilter:     scrolled || menuOpen ? "blur(14px)" : "none",
+          background:           scrolled || menuOpen ? "rgba(13,10,7,0.92)" : "transparent",
+          backdropFilter:       scrolled || menuOpen ? "blur(14px)" : "none",
           WebkitBackdropFilter: scrolled || menuOpen ? "blur(14px)" : "none",
-          borderBottom:       scrolled || menuOpen ? "1px solid rgba(255,255,255,0.06)" : "none",
-          transition:         "background 0.35s ease, backdrop-filter 0.35s ease, border-bottom 0.35s ease",
+          borderBottom:         scrolled || menuOpen ? "1px solid rgba(255,255,255,0.06)" : "none",
+          transition:           "background 0.35s ease, backdrop-filter 0.35s ease, border-bottom 0.35s ease",
         }}
       >
         <div className="flex items-center justify-between px-5 sm:px-10 py-4 sm:py-5">
@@ -82,14 +84,14 @@ export default function Home() {
             >
               {dark ? <Sun size={15} /> : <Moon size={15} />}
             </button>
-            <WalletButton variant="dark" />
+            <AccountMenu variant="dark" />
           </div>
 
-          {/* Mobile cluster: wallet + hamburger */}
+          {/* Mobile cluster: account + hamburger */}
           <div className="flex md:hidden items-center gap-2">
-            <WalletButton variant="dark" />
+            <AccountMenu variant="dark" />
             <button
-              onClick={() => setMenuOpen(o => !o)}
+              onClick={() => setMenuOpen((o) => !o)}
               aria-label={menuOpen ? "Close menu" : "Open menu"}
               aria-expanded={menuOpen}
               className="w-9 h-9 rounded-lg flex items-center justify-center shrink-0"
@@ -144,7 +146,7 @@ export default function Home() {
           }}
         />
 
-        {/* Tagline badge with animated Injective */}
+        {/* Tagline badge */}
         <div
           className="absolute bottom-0 left-0 flex items-center gap-2.5 px-6 py-3 rb-anim-slide-left rb-delay-4"
           style={{
@@ -155,8 +157,8 @@ export default function Home() {
         >
           <div className="w-3 h-3 rounded-full shrink-0" style={{ border: `1.5px solid ${tagBorder}` }} />
           <span className="text-sm" style={{ fontWeight: 400, color: tagColor, letterSpacing: "0.04em" }}>
-            Trustless rewards. Powered by{" "}
-            <span className="questa-injective-aura">Injective</span>.
+            Trustless rewards in ~5s. Powered by{" "}
+            <span className="font-semibold" style={{ color: "#B9752B" }}>Stellar</span>.
           </span>
         </div>
       </div>
@@ -197,8 +199,8 @@ export default function Home() {
           className="flex flex-col justify-between gap-6 px-6 py-10 md:px-10 md:py-14 w-full md:w-[45%]"
         >
           <p className="text-base leading-relaxed max-w-sm" style={{ color: bodyColor, fontWeight: 400 }}>
-            Brands create a quest, deposit their reward budget,
-            and Questa automatically distributes INJ to every verified participant.
+            Run Hackathons, IRL Events, Contests, and Social Quests. Sign in with email, Google, or X —
+            AI verifies every entry and Soroban settles XLM payouts in ~5 seconds with zero gas fees.
           </p>
 
           {/* Stats are supplementary — hide on the smallest screens to declutter */}
@@ -206,13 +208,27 @@ export default function Home() {
             <HeroStats dark={dark} />
           </div>
 
-          <Link
-            href="/quests"
-            className="inline-flex items-center gap-2 px-6 py-3 rounded-full text-sm w-fit transition-opacity hover:opacity-80"
-            style={{ fontWeight: 500, background: "#B9752B", color: "#FFF8F0" }}
-          >
-            Get started <ArrowRight size={15} strokeWidth={2} />
-          </Link>
+          <div className="flex flex-wrap items-center gap-3">
+            <Link
+              href="/quests"
+              className="inline-flex items-center gap-2 px-6 py-3 rounded-full text-sm w-fit transition-opacity hover:opacity-80"
+              style={{ fontWeight: 500, background: "#B9752B", color: "#FFF8F0" }}
+            >
+              Explore quests <ArrowRight size={15} strokeWidth={2} />
+            </Link>
+            <Link
+              href="/campaigns/create"
+              className="inline-flex items-center gap-2 px-5 py-3 rounded-full text-sm w-fit transition-opacity hover:opacity-80"
+              style={{
+                fontWeight: 500,
+                background: dark ? "rgba(255,255,255,0.06)" : "rgba(24,14,2,0.06)",
+                border: dark ? "1px solid rgba(255,255,255,0.12)" : "1px solid rgba(24,14,2,0.12)",
+                color: headColor,
+              }}
+            >
+              Launch campaign
+            </Link>
+          </div>
         </div>
       </div>
 
@@ -234,11 +250,11 @@ export default function Home() {
             className="mb-3"
             style={{ fontSize: "clamp(22px, 3vw, 36px)", fontWeight: 600, letterSpacing: "-0.02em", color: h2Color }}
           >
-            Boost Your Brand with AI-Powered Quests
+            AI-Verified Quests, Settled Instantly on Stellar
           </h2>
           <p className="text-sm max-w-md mx-auto" style={{ color: subColor }}>
-            Set up a campaign in minutes. Participants create authentic content — AI-generated,
-            multilingual, engagement-optimised. Rewards distribute automatically on Injective.
+            From Hackathons and IRL check-ins to Contests and Social Quests — launch in minutes,
+            let AI score every submission, and settle XLM payouts automatically via Soroban.
           </p>
         </div>
 

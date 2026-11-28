@@ -53,7 +53,7 @@ export function useToast(): { toast: ToastAPI } {
  *
  * Usage:
  *   const { toastErr } = useToastError();
- *   try { await broadcastWithKeplr(…); }
+ *   try { await signAndSponsorTx(…); }
  *   catch (e) { toastErr(e); }
  */
 export function useToastError(): { toastErr: (err: unknown, duration?: number) => void } {

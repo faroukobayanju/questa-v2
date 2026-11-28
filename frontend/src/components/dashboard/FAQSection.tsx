@@ -1,4 +1,5 @@
 "use client";
+
 import { useState } from "react";
 import { ChevronDown } from "lucide-react";
 import { useTheme } from "@/store/theme";
@@ -6,31 +7,31 @@ import { useTheme } from "@/store/theme";
 const FAQS = [
   {
     q: "What is Questa?",
-    a: "Questa is a decentralised platform that combines AI-powered content creation with automated, blockchain-verified reward distribution on Injective. Brands launch quests, creators produce authentic social content, and rewards are distributed on-chain — automatically, with zero manual intervention.",
+    a: "Questa is an AI-verified quest and campaign platform on Stellar. Organizers launch Hackathons, IRL Events, Contests, and Social Quests, participants submit proof, and XLM rewards settle automatically via Soroban smart contracts in ~5 seconds.",
+  },
+  {
+    q: "Do I need a browser wallet extension?",
+    a: "No! Sign in with your email, Google, or X account using Privy. Questa automatically provisions an embedded Stellar wallet for you and sponsors transaction gas via Stellar Fee-Bump.",
   },
   {
     q: "How do I create a campaign?",
-    a: "Connect your wallet, go to Campaigns → Create, and complete the form: set your title, quest type, duration, participant cap, and deposit your reward budget. The Campaign Copilot can fill the entire form from a single sentence description.",
+    a: "Sign in, go to Campaigns → Create, pick a category (Hackathon, IRL Event, Contest, or Social Quest), configure your rubric and XLM reward pool, and deposit into the Soroban escrow vault.",
   },
   {
-    q: "How are rewards distributed?",
-    a: "Automatically — by the AI Verifier Agent. When a campaign ends, it verifies all submissions, approves legitimate ones, rejects spam and sybil wallets, then triggers on-chain distribution. You don't need to do anything.",
+    q: "How are XLM rewards distributed?",
+    a: "The AI Verifier Agent scores every submission against the campaign rubric, flags spam or sybil entries, and generates a verifiable reasoning hash. Once finalized, the Soroban vault distributes XLM directly to winners' Stellar addresses in ~5 seconds.",
   },
   {
     q: "What does the Verifier Agent do?",
-    a: "The Verifier Agent reviews every quest submission using DeepSeek AI. It checks if the post meets campaign requirements, scores content quality, detects duplicate content across wallets (sybil detection), and flags spam or off-topic entries — all automatically.",
+    a: "The Verifier Agent evaluates GitHub repos, live demos, IRL check-in codes/photos, contest submissions, and social posts using DeepSeek AI — scoring quality, checking requirements, and filtering spam or duplicate entries automatically.",
   },
   {
-    q: "What is Campaign Copilot?",
-    a: "Campaign Copilot is an AI assistant available to campaign creators. It analyses live participation data, identifies trends, and surfaces actionable recommendations — like adjusting the reward pool or extending the campaign duration. Access it from your campaign admin page.",
+    q: "Do I need to link my X (Twitter) account?",
+    a: "Linking X is optional and only needed for Social Quests. Hackathons, Contests, and IRL Events work with just your Privy sign-in.",
   },
   {
-    q: "What is Quest Concierge?",
-    a: "Quest Concierge is a floating chat assistant on every quest page. Participants can ask it anything about the quest requirements, how to submit, what hashtags to use, or what the rewards are. It understands the full campaign context and answers in real time.",
-  },
-  {
-    q: "What wallet do I need?",
-    a: "Questa uses Keplr, the Cosmos-native wallet for Injective. Connect Keplr to create campaigns and participate in quests — it handles signing and on-chain rewards.",
+    q: "Can I withdraw my earned XLM?",
+    a: "Yes. Open your Profile Stellar Wallet Hub to view your full Stellar address, check your live XLM balance, fund testnet XLM in one click, or send XLM to any external Stellar address with zero gas fees.",
   },
 ];
 
@@ -45,7 +46,6 @@ export default function FAQSection() {
   const aColor  = dark ? "#B8A990" : "#6B4C2A";
   const chevron = dark ? "#B8A990" : "#8C6A3A";
 
-  // Liquid glass tokens — same pattern as FeaturesSection
   const glassCard: React.CSSProperties = {
     background: dark
       ? "linear-gradient(135deg, rgba(255,255,255,0.055) 0%, rgba(255,255,255,0.02) 100%)"
@@ -68,7 +68,6 @@ export default function FAQSection() {
 
   return (
     <section className="px-4 md:px-8 lg:px-16 py-20 relative overflow-hidden" style={{ background: bg }}>
-      {/* Mesh blobs for glass backdrop */}
       <div className="absolute inset-0 pointer-events-none" style={{ background: meshBg }} />
 
       <div data-reveal className="text-center mb-12 relative">
@@ -79,7 +78,7 @@ export default function FAQSection() {
           Frequently Asked Questions
         </h2>
         <p className="text-sm max-w-lg mx-auto" style={{ color: subTxt }}>
-          Everything you need to know about Questa on Injective testnet.
+          Everything you need to know about Questa on Stellar Testnet.
         </p>
       </div>
 

@@ -1,4 +1,5 @@
 "use client";
+
 import { useState } from "react";
 import { ArrowRight, Loader2 } from "lucide-react";
 import { useTheme } from "@/store/theme";
@@ -9,9 +10,8 @@ async function subscribeEmail(email: string): Promise<void> {
     .from("email_subscribers")
     .upsert({ email }, { onConflict: "email" });
   if (error) {
-    // If the table doesn't exist yet, treat it as a no-op (graceful degradation)
     if (error.message?.includes("does not exist") || error.message?.includes("schema cache") || error.code === "42P01") {
-      return; // Silently succeed until migration is applied
+      return;
     }
     throw new Error(error.message);
   }
@@ -44,8 +44,8 @@ export default function FooterSection() {
     try {
       await subscribeEmail(email);
       setSubscribed(true);
-    } catch (err: any) {
-      setSubError(err?.message ?? "Could not subscribe. Try again.");
+    } catch (err: unknown) {
+      setSubError(err instanceof Error ? err.message : "Could not subscribe. Try again.");
     } finally {
       setLoading(false);
     }
@@ -58,7 +58,6 @@ export default function FooterSection() {
         className="px-4 py-28 text-center relative overflow-hidden"
         style={{ background: ctaBg }}
       >
-        {/* Decorative glow */}
         <div
           className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-[500px] h-[500px] rounded-full pointer-events-none"
           style={{ background: "radial-gradient(circle, #B9752B22 0%, transparent 65%)" }}
@@ -74,9 +73,9 @@ export default function FooterSection() {
           className="relative mb-4"
           style={{ fontSize: "clamp(32px, 5vw, 56px)", fontWeight: 600, letterSpacing: "-0.02em", color: h2Color }}
         >
-          Ready to boost
+          Ready to launch
           <br />
-          your rewards?
+          your next quest?
         </h2>
 
         <p
@@ -85,7 +84,7 @@ export default function FooterSection() {
           className="text-sm mb-8 max-w-md mx-auto relative"
           style={{ color: bodyTxt }}
         >
-          Create a campaign, deposit your reward budget, and let Questa automatically distribute INJ to every verified participant on Injective.
+          Create a Hackathon, IRL Event, Contest, or Social Quest — deposit your XLM pool, and let Questa settle payouts automatically on Stellar.
         </p>
 
         <a
@@ -110,7 +109,7 @@ export default function FooterSection() {
           <div className="md:max-w-xs">
             <p className="font-semibold text-base mb-2" style={{ color: titleColor }}>Questa</p>
             <p className="text-sm leading-relaxed" style={{ color: bodyTxt }}>
-              AI-powered quest campaigns with trustless INJ rewards on Injective testnet.
+              AI-verified Hackathons, IRL Events, Contests &amp; Social Quests with instant XLM rewards on Stellar Testnet.
             </p>
           </div>
 
@@ -127,7 +126,7 @@ export default function FooterSection() {
                 <input
                   type="email"
                   value={email}
-                  onChange={e => setEmail(e.target.value)}
+                  onChange={(e) => setEmail(e.target.value)}
                   placeholder="your@email.com"
                   className="flex-1 rounded-lg px-3 py-2 text-sm focus:outline-none"
                   style={{ background: inputBg, border: `1px solid ${inputBdr}`, color: inputTxt }}

@@ -1,11 +1,17 @@
 "use client";
+
 import { useState, useEffect } from "react";
 import Link from "next/link";
 import {
   Zap, BarChart2, Shield, Trophy, Bot, Link2,
   Loader2, TrendingUp,
 } from "lucide-react";
-import { CONTRACT_ADDRESS, queryContract } from "@/lib/injective";
+import {
+  queryVaultStats,
+  queryVaultCampaigns,
+  stroopsToXlm,
+  type OnChainCampaign,
+} from "@/lib/stellar";
 
 // ── Shared helpers ─────────────────────────────────────────────────────────────
 
@@ -43,18 +49,18 @@ function StatusDot({ active }: { active: boolean }) {
 }
 
 // ── AI Content Generator ──────────────────────────────────────────────────────
-const PLATFORMS = ["Twitter/X", "Discord", "Telegram", "LinkedIn"];
-const TONES     = ["Bullish", "Educational", "Community", "FOMO", "Technical"];
+const PLATFORMS = ["Twitter/X", "Hackathon", "Contest", "IRL Event"];
+const TONES     = ["Bullish", "Educational", "Community", "Technical", "Builder"];
 
 const SAMPLE_POST =
-  `Just discovered @Injective's Questa — earning $INJ just for sharing quality content. This is the future of brand marketing, fully trustless on-chain. Join the quest now.`;
+  `Just joined a @StellarOrg quest on Questa — AI-verified submission, zero gas fees, and instant $XLM payout settled on Soroban in 5 seconds. Join the next campaign now.`;
 
 function AIGeneratorPanel({ landing }: { landing?: boolean }) {
   const [platform, setPlatform] = useState("Twitter/X");
   const [tone,     setTone]     = useState("Bullish");
-  const [topic,    setTopic]    = useState(landing ? "Injective Questa campaign" : "");
+  const [topic,    setTopic]    = useState(landing ? "Stellar Questa campaign" : "");
   const [generated, setGenerated] = useState(landing ? SAMPLE_POST : "");
-  const [score,     setScore]     = useState<number | null>(landing ? 92 : null);
+  const [score,     setScore]     = useState<number | null>(landing ? 94 : null);
   const [loading,   setLoading]   = useState(false);
   const [copied,    setCopied]    = useState(false);
 
@@ -65,7 +71,7 @@ function AIGeneratorPanel({ landing }: { landing?: boolean }) {
       const res  = await fetch("/api/generate", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ platform, tone, topic, campaign: "Questa Injective" }),
+        body: JSON.stringify({ platform, tone, topic, campaign: "Questa Stellar" }),
       });
       const data = await res.json();
       setGenerated(data.content ?? "");
@@ -92,27 +98,27 @@ function AIGeneratorPanel({ landing }: { landing?: boolean }) {
       <div className="grid grid-cols-2 gap-2">
         <select
           value={platform}
-          onChange={e => setPlatform(e.target.value)}
+          onChange={(e) => setPlatform(e.target.value)}
           className={sel}
           style={{ background: "#0D0D0D" }}
           disabled={!!landing}
         >
-          {PLATFORMS.map(p => <option key={p}>{p}</option>)}
+          {PLATFORMS.map((p) => <option key={p}>{p}</option>)}
         </select>
         <select
           value={tone}
-          onChange={e => setTone(e.target.value)}
+          onChange={(e) => setTone(e.target.value)}
           className={sel}
           style={{ background: "#0D0D0D" }}
           disabled={!!landing}
         >
-          {TONES.map(t => <option key={t}>{t}</option>)}
+          {TONES.map((t) => <option key={t}>{t}</option>)}
         </select>
       </div>
 
       <input
         value={topic}
-        onChange={e => setTopic(e.target.value)}
+        onChange={(e) => setTopic(e.target.value)}
         placeholder="Enter topic or key message…"
         className="w-full border border-white/10 text-slate-400 rounded-lg px-3 py-1.5 text-xs focus:outline-none placeholder-slate-600"
         style={{ background: "#0D0D0D", cursor: landing ? "not-allowed" : "text" }}
@@ -166,7 +172,7 @@ function AIGeneratorPanel({ landing }: { landing?: boolean }) {
 
       {landing && (
         <p className="text-xs text-center" style={{ color: "#6B7280" }}>
-          Connect your wallet to generate custom content
+          Sign in to generate custom campaign content
         </p>
       )}
     </div>
@@ -176,26 +182,23 @@ function AIGeneratorPanel({ landing }: { landing?: boolean }) {
 // ── Shared on-chain stats type ────────────────────────────────────────────────
 type OnchainStats = {
   totalCampaigns: number;
-  totalParticipants: number;
-  totalDistributed: number; // INJ
-  activePool: number;       // INJ across active campaigns
-  activeParticipants: number;
-  avgParticipants: number;
+  totalWinnersPaid: number;
+  totalDistributed: number; // XLM
+  activePool: number;       // XLM across active campaigns
+  activeCampaigns: number;
 };
 
 // ── Campaign Analytics ────────────────────────────────────────────────────────
 function AnalyticsPanel({ stats }: { stats: OnchainStats | null }) {
-  // Animated bar heights — poll data every 4 s and smoothly update
   const BASE_BARS = [2, 4, 3, 6, 5, 7, 4, 8, 6, 9, 7, 10];
   const [bars, setBars] = useState(BASE_BARS);
-  const [tick, setTick] = useState(0);
 
   useEffect(() => {
     const id = setInterval(() => {
-      setTick(t => t + 1);
-      // Shift left and append a new value based on stats or random
-      setBars(prev => {
-        const live = stats ? Math.min(10, Math.round(stats.totalParticipants / 5)) : Math.floor(Math.random() * 8) + 3;
+      setBars((prev) => {
+        const live = stats
+          ? Math.min(10, Math.max(3, Math.round(stats.totalWinnersPaid / 3) + 3))
+          : Math.floor(Math.random() * 8) + 3;
         return [...prev.slice(1), live];
       });
     }, 3_000);
@@ -205,7 +208,6 @@ function AnalyticsPanel({ stats }: { stats: OnchainStats | null }) {
   return (
     <div className="flex flex-col gap-3 h-full">
       <SectionTitle icon={<BarChart2 size={15} />} title="Platform Analytics" />
-      {/* Only chart — stat grid moved above in HeroStats */}
       <div className="flex-1 rounded-lg p-3 flex flex-col justify-end" style={{ background: "#0D0D0D" }}>
         <div className="flex items-end gap-1 h-28">
           {bars.map((h, i) => (
@@ -233,7 +235,7 @@ function AnalyticsPanel({ stats }: { stats: OnchainStats | null }) {
             <p className="text-sm font-bold text-white">{stats.totalCampaigns}</p>
           </div>
           <div className="rounded-lg p-2.5" style={{ background: "#0D0D0D" }}>
-            <p className="text-[10px] text-slate-600">INJ Distributed</p>
+            <p className="text-[10px] text-slate-600">XLM Distributed</p>
             <p className="text-sm font-bold text-white">{stats.totalDistributed.toFixed(2)}</p>
           </div>
         </div>
@@ -247,16 +249,16 @@ function RewardContractsPanel({ stats }: { stats: OnchainStats | null }) {
   const fmt = (n: number) => (n >= 1000 ? `${(n / 1000).toFixed(1)}k` : n.toFixed(n % 1 === 0 ? 0 : 2));
 
   const metrics = [
-    { label: "Active pool",     value: stats ? `${fmt(stats.activePool)} INJ`     : "—", color: "#D97706" },
-    { label: "INJ distributed", value: stats ? `${fmt(stats.totalDistributed)} INJ` : "—", color: "#4ADE80" },
-    { label: "Campaigns",       value: stats ? `${stats.totalCampaigns}`           : "—", color: "#F5F0E8" },
-    { label: "Participants",    value: stats ? `${stats.activeParticipants}`        : "—", color: "#F5F0E8" },
+    { label: "Active pool",     value: stats ? `${fmt(stats.activePool)} XLM`       : "—", color: "#D97706" },
+    { label: "XLM distributed", value: stats ? `${fmt(stats.totalDistributed)} XLM` : "—", color: "#4ADE80" },
+    { label: "Campaigns",       value: stats ? `${stats.totalCampaigns}`            : "—", color: "#F5F0E8" },
+    { label: "Winners paid",    value: stats ? `${stats.totalWinnersPaid}`          : "—", color: "#F5F0E8" },
   ];
 
   const flow = [
-    { icon: <Trophy size={12} />, label: "Participant submits", desc: "Joins on-chain via Keplr",        color: "#60A5FA" },
-    { icon: <Bot size={12} />,    label: "AI Verifier scores",  desc: "Approves real work, rejects spam", color: "#A78BFA" },
-    { icon: <Zap size={12} />,    label: "Auto-distribute",     desc: "INJ paid when full or time-ends",  color: "#4ADE80" },
+    { icon: <Trophy size={12} />, label: "Participant submits", desc: "Sign in via Privy — 0 gas fees",    color: "#60A5FA" },
+    { icon: <Bot size={12} />,    label: "AI Verifier scores",  desc: "Rubric-based scoring & anti-sybil", color: "#A78BFA" },
+    { icon: <Zap size={12} />,    label: "Instant settlement",  desc: "XLM paid on Soroban in ~5 seconds", color: "#4ADE80" },
   ];
 
   return (
@@ -265,7 +267,7 @@ function RewardContractsPanel({ stats }: { stats: OnchainStats | null }) {
 
       {/* Live on-chain metrics */}
       <div className="grid grid-cols-2 gap-2">
-        {metrics.map(m => (
+        {metrics.map((m) => (
           <div key={m.label} className="rounded-lg p-3" style={{ background: "#0D0D0D", border: "1px solid #1E1E1E" }}>
             <p className="text-[10px] text-slate-500 mb-1">{m.label}</p>
             <p className="text-lg font-bold" style={{ color: m.color }}>{m.value}</p>
@@ -277,10 +279,15 @@ function RewardContractsPanel({ stats }: { stats: OnchainStats | null }) {
       <div className="space-y-2">
         <p className="text-xs text-slate-500 font-medium">Automated payout</p>
         {flow.map((f, i) => (
-          <div key={f.label} className="flex items-center gap-2.5 rounded-lg px-3 py-2.5 relative"
-            style={{ background: "#0D0D0D", border: "1px solid #1E1E1E" }}>
-            <div className="w-6 h-6 rounded-md flex items-center justify-center shrink-0"
-              style={{ background: f.color + "1A", color: f.color }}>
+          <div
+            key={f.label}
+            className="flex items-center gap-2.5 rounded-lg px-3 py-2.5 relative"
+            style={{ background: "#0D0D0D", border: "1px solid #1E1E1E" }}
+          >
+            <div
+              className="w-6 h-6 rounded-md flex items-center justify-center shrink-0"
+              style={{ background: f.color + "1A", color: f.color }}
+            >
               {f.icon}
             </div>
             <div className="flex-1">
@@ -293,54 +300,26 @@ function RewardContractsPanel({ stats }: { stats: OnchainStats | null }) {
       </div>
 
       {/* Trustless callout */}
-      <div className="rounded-lg p-3 text-xs mt-auto flex items-center gap-2"
-        style={{ background: "#4ADE8010", border: "1px solid #4ADE8022", color: "#4ADE80" }}>
+      <div
+        className="rounded-lg p-3 text-xs mt-auto flex items-center gap-2"
+        style={{ background: "#4ADE8010", border: "1px solid #4ADE8022", color: "#4ADE80" }}
+      >
         <Shield size={13} className="shrink-0" />
-        <span>CosmWasm smart contract on Injective — no manual payouts, no custody.</span>
+        <span>Soroban smart contract on Stellar — ~5s finality, no manual custody.</span>
       </div>
     </div>
   );
 }
 
 // ── Active Quests ─────────────────────────────────────────────────────────────
-type Campaign = {
-  id: number;
-  title: string;
-  target_platform: string;
-  reward_pool: string;
-  participant_count: number;
-  max_participants: number;
-  status: string;
-  ends_at: number;
+const CATEGORY_COLOR: Record<string, string> = {
+  social:    "#38BDF8",
+  hackathon: "#A78BFA",
+  contest:   "#F59E0B",
+  irl:       "#4ADE80",
 };
 
-const PLATFORM_COLOR: Record<string, string> = {
-  twitter: "#1DA1F2", discord: "#5865F2", telegram: "#26A5E4", linkedin: "#0A66C2",
-};
-
-function ActiveQuestsPanel() {
-  const [campaigns, setCampaigns] = useState<Campaign[]>([]);
-  const [loading,   setLoading]   = useState(true);
-
-  useEffect(() => {
-    if (!CONTRACT_ADDRESS) { setLoading(false); return; }
-    // Fetch a wider slice, then show only genuinely-live quests: active status,
-    // not past ends_at, and not full. The on-chain status stays "active" after
-    // expiry, so an explicit time + fill check is required.
-    queryContract<{ campaigns: Campaign[] }>({ list_campaigns: { limit: 30 } })
-      .then(r => {
-        const now = Math.floor(Date.now() / 1000);
-        const live = r.campaigns.filter(c =>
-          c.status === "active" &&
-          c.ends_at > now &&
-          c.participant_count < c.max_participants,
-        );
-        setCampaigns(live.slice(0, 3));
-      })
-      .catch(() => {})
-      .finally(() => setLoading(false));
-  }, []);
-
+function ActiveQuestsPanel({ campaigns, loading }: { campaigns: OnChainCampaign[]; loading: boolean }) {
   return (
     <div className="flex flex-col gap-3">
       <div className="flex items-center justify-between">
@@ -374,24 +353,28 @@ function ActiveQuestsPanel() {
         </div>
       ) : (
         <div className="space-y-2">
-          {campaigns.map(c => {
-            const color = PLATFORM_COLOR[c.target_platform.toLowerCase()] ?? "#D97706";
-            const inj   = (Number(c.reward_pool) / 1e18).toFixed(2);
+          {campaigns.map((c) => {
+            const cat = (c.category || "social").toLowerCase();
+            const color = CATEGORY_COLOR[cat] ?? "#D97706";
+            const xlm = stroopsToXlm(c.reward_pool).toFixed(2);
             return (
-              <div
+              <Link
                 key={c.id}
-                className="flex items-center justify-between rounded-lg px-3 py-2.5"
+                href={`/quests/${c.id}`}
+                className="flex items-center justify-between rounded-lg px-3 py-2.5 transition-opacity hover:opacity-85"
                 style={{ background: "#0D0D0D" }}
               >
-                <div>
-                  <p className="text-xs text-white font-medium">{c.title}</p>
-                  <p className="text-xs" style={{ color }}>{c.target_platform} · {inj} INJ</p>
+                <div className="min-w-0 pr-2">
+                  <p className="text-xs text-white font-medium truncate">{c.title}</p>
+                  <p className="text-xs capitalize" style={{ color }}>
+                    {cat} · {xlm} XLM
+                  </p>
                 </div>
-                <div className="text-right">
-                  <p className="text-xs text-slate-400">{c.participant_count}/{c.max_participants}</p>
-                  <p className="text-xs text-slate-600">joined</p>
+                <div className="text-right shrink-0">
+                  <p className="text-xs text-slate-400">Up to {c.max_participants}</p>
+                  <p className="text-xs text-slate-600">spots</p>
                 </div>
-              </div>
+              </Link>
             );
           })}
         </div>
@@ -404,22 +387,22 @@ function ActiveQuestsPanel() {
 function AgentsPanel() {
   const agents = [
     {
-      name:   "Verifier Agent",
-      desc:   "Automatically verifies submissions — detects spam, sybil wallets, and off-topic content via DeepSeek AI",
-      color:  "#4ADE80",
-      label:  "Auto-runs on submit",
+      name:  "Verifier Agent",
+      desc:  "Scores Hackathons, IRL check-ins, Contests & Social posts — detects spam and sybil wallets automatically",
+      color: "#4ADE80",
+      label: "Auto-runs on submit",
     },
     {
-      name:   "Campaign Copilot",
-      desc:   "Analyzes live participation trends and surfaces optimization recommendations for campaign creators",
-      color:  "#A78BFA",
-      label:  "Creator-facing insights",
+      name:  "Campaign Copilot",
+      desc:  "Analyzes live participation trends and surfaces optimization recommendations for campaign creators",
+      color: "#A78BFA",
+      label: "Creator-facing insights",
     },
     {
-      name:   "Quest Concierge",
-      desc:   "Guides participants through quest requirements via chat — answers questions and helps them earn rewards",
-      color:  "#38BDF8",
-      label:  "Participant helper",
+      name:  "Quest Concierge",
+      desc:  "Guides participants through quest requirements via chat — answers questions and helps them earn XLM",
+      color: "#38BDF8",
+      label: "Participant helper",
     },
   ];
 
@@ -430,7 +413,7 @@ function AgentsPanel() {
         <Badge label="3 ONLINE" active />
       </div>
       <div className="space-y-3">
-        {agents.map(a => (
+        {agents.map((a) => (
           <div
             key={a.name}
             className="rounded-lg px-3 py-2.5"
@@ -439,8 +422,10 @@ function AgentsPanel() {
             <div className="flex items-center gap-2 mb-1">
               <span className="w-2 h-2 rounded-full shrink-0" style={{ background: a.color }} />
               <p className="text-xs text-white font-semibold">{a.name}</p>
-              <span className="ml-auto text-[10px] px-1.5 py-0.5 rounded-full"
-                style={{ background: a.color + "18", color: a.color }}>
+              <span
+                className="ml-auto text-[10px] px-1.5 py-0.5 rounded-full"
+                style={{ background: a.color + "18", color: a.color }}
+              >
                 {a.label}
               </span>
             </div>
@@ -454,9 +439,9 @@ function AgentsPanel() {
 
 // ── Integrations ─────────────────────────────────────────────────────────────
 const INTEGRATION_ITEMS = [
-  { id: "injective", label: "Injective",   color: "#0082FA", desc: "Layer-1 blockchain" },
-  { id: "twitter",   label: "Twitter / X", color: "#1DA1F2", desc: "Social platform"    },
-  { id: "deepseek",  label: "DeepSeek AI", color: "#7C3AED", desc: "AI content engine"  },
+  { id: "stellar",  label: "Stellar Soroban", color: "#B9752B", desc: "~5s finality · XLM Vault" },
+  { id: "privy",    label: "Privy Auth",      color: "#38BDF8", desc: "Embedded wallet · 0 gas"  },
+  { id: "deepseek", label: "DeepSeek AI",     color: "#7C3AED", desc: "AI Verifier & Copilot"    },
 ];
 
 function IntegrationsPanel() {
@@ -465,7 +450,7 @@ function IntegrationsPanel() {
       <SectionTitle icon={<Link2 size={15} />} title="Integrations" />
 
       <div className="space-y-2">
-        {INTEGRATION_ITEMS.map(item => (
+        {INTEGRATION_ITEMS.map((item) => (
           <div
             key={item.id}
             className="flex items-center gap-3 rounded-xl px-3 py-2.5"
@@ -501,7 +486,7 @@ function TitleBar() {
       {/* Centered title */}
       <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none">
         <p className="text-xs font-semibold text-slate-300">Questa Dashboard</p>
-        <p className="text-xs text-slate-600">Web3 Content &amp; Campaign Management</p>
+        <p className="text-xs text-slate-600">AI-Verified Campaigns on Stellar</p>
       </div>
 
       {/* Status badge */}
@@ -510,7 +495,7 @@ function TitleBar() {
         style={{ background: "#0D0D0D", border: "1px solid #2A2A2A" }}
       >
         <StatusDot active />
-        <span className="text-xs text-slate-400">Injective Testnet</span>
+        <span className="text-xs text-slate-400">Stellar Testnet</span>
       </div>
     </div>
   );
@@ -519,36 +504,44 @@ function TitleBar() {
 // ── Main export ───────────────────────────────────────────────────────────────
 export default function DashboardCard({ landing }: { landing?: boolean }) {
   const [onchainStats, setOnchainStats] = useState<OnchainStats | null>(null);
+  const [liveCampaigns, setLiveCampaigns] = useState<OnChainCampaign[]>([]);
+  const [loadingCampaigns, setLoadingCampaigns] = useState(true);
 
   useEffect(() => {
-    if (!CONTRACT_ADDRESS) return;
+    let cancelled = false;
 
     const fetchStats = () => {
-      Promise.all([
-        queryContract<{ total_campaigns: number; total_participants: number; total_rewards_distributed: string }>(
-          { get_stats: {} }
-        ),
-        queryContract<{ campaigns: Campaign[] }>({ list_campaigns: { limit: 100 } }),
-      ])
-        .then(([s, c]) => {
-          const active             = c.campaigns.filter(x => x.status === "active");
-          const activePool         = active.reduce((sum, x) => sum + Number(x.reward_pool) / 1e18, 0);
-          const activeParticipants = active.reduce((sum, x) => sum + x.participant_count, 0);
+      Promise.all([queryVaultStats(), queryVaultCampaigns(30, 0)])
+        .then(([s, list]) => {
+          if (cancelled) return;
+          const now = Math.floor(Date.now() / 1000);
+          const active = list.filter((x) => x.status === "Active");
+          const live = active.filter((x) => x.ends_at > now);
+          const activePool = active.reduce(
+            (sum, x) => sum + stroopsToXlm(x.reward_pool),
+            0,
+          );
           setOnchainStats({
-            totalCampaigns:    s.total_campaigns,
-            totalParticipants: s.total_participants,
-            totalDistributed:  Number(s.total_rewards_distributed) / 1e18,
+            totalCampaigns: s.total_campaigns,
+            totalWinnersPaid: s.total_winners_paid,
+            totalDistributed: stroopsToXlm(s.total_rewards_distributed),
             activePool,
-            activeParticipants,
-            avgParticipants:   s.total_campaigns > 0 ? s.total_participants / s.total_campaigns : 0,
+            activeCampaigns: active.length,
           });
+          setLiveCampaigns(live.slice(0, 3));
         })
-        .catch(() => {});
+        .catch(() => {})
+        .finally(() => {
+          if (!cancelled) setLoadingCampaigns(false);
+        });
     };
 
     fetchStats();
-    const interval = setInterval(fetchStats, 15_000); // refresh every 15 s
-    return () => clearInterval(interval);
+    const interval = setInterval(fetchStats, 15_000);
+    return () => {
+      cancelled = true;
+      clearInterval(interval);
+    };
   }, []);
 
   return (
@@ -567,9 +560,9 @@ export default function DashboardCard({ landing }: { landing?: boolean }) {
         style={{ background: "#2A2A2A", borderBottom: "1px solid #2A2A2A" }}
       >
         {[
-          <AIGeneratorPanel    key="ai"        landing={landing}           />,
-          <AnalyticsPanel      key="analytics" stats={onchainStats}        />,
-          <RewardContractsPanel key="contracts" stats={onchainStats}       />,
+          <AIGeneratorPanel key="ai" landing={landing} />,
+          <AnalyticsPanel key="analytics" stats={onchainStats} />,
+          <RewardContractsPanel key="contracts" stats={onchainStats} />,
         ].map((panel, i) => (
           <div key={i} className="p-5 min-h-[300px]" style={{ background: "#111111" }}>
             {panel}
@@ -580,8 +573,8 @@ export default function DashboardCard({ landing }: { landing?: boolean }) {
       {/* Bottom row */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-px" style={{ background: "#2A2A2A" }}>
         {[
-          <ActiveQuestsPanel key="quests"       />,
-          <AgentsPanel       key="agents"       />,
+          <ActiveQuestsPanel key="quests" campaigns={liveCampaigns} loading={loadingCampaigns} />,
+          <AgentsPanel key="agents" />,
           <IntegrationsPanel key="integrations" />,
         ].map((panel, i) => (
           <div key={i} className="p-5" style={{ background: "#111111" }}>
