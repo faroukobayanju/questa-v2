@@ -1,1190 +1,2613 @@
 "use client";
 
-import { useState, useEffect, use } from "react";
+import { useState, useEffect, use, useRef, useCallback, Suspense } from "react";
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
+import { usePrivy } from "@privy-io/react-auth";
+import {
+  ArrowLeft,
+  ArrowRight,
+  Copy,
+  Check,
+  ExternalLink,
+  Users,
+  Coins,
+  Clock,
+  Trophy,
+  Bot,
+  Zap,
+  Loader2,
+  CheckCircle2,
+  AlertTriangle,
+  RefreshCw,
+  Shield,
+  Code2,
+  Palette,
+  MapPin,
+  Sparkles,
+  Upload,
+  Camera,
+  X,
+  QrCode,
+  Award,
+  Dice5,
+  Split,
+  GitBranch,
+  Globe,
+  XCircle,
+  Wallet,
+} from "lucide-react";
 import AppNav from "@/components/AppNav";
+import { isPrivyConfigured } from "@/components/Providers";
 import { useToast } from "@/components/Toast";
-import { useWalletStore } from "@/store/wallet";
+import { useAuthStore } from "@/store/auth";
 import { useTheme } from "@/store/theme";
 import {
-  queryContract,
-  buildExecuteMsg,
-  broadcastWithKeplr,
-  fetchInjBalance,
-  checkCw721Balance,
-  checkErc721Balance,
-  injToEvmAddress,
-  CONTRACT_ADDRESS,
-  SUBMIT_FEE,
-} from "@/lib/injective";
-import { getProfile, recordSubmission, getCampaignMetadata } from "@/lib/supabase";
-import type { CampaignMetadataRow } from "@/lib/supabase";
+  queryVaultCampaign,
+  queryVaultPayouts,
+  stellarTxUrl,
+  stroopsToXlm,
+  type OnChainCampaign,
+  type OnChainPayoutRecord,
+} from "@/lib/stellar";
 import {
-  ArrowLeft, ArrowRight, Copy, Check, ExternalLink,
-  Users, Coins, Clock, Trophy, Bot, Zap,
-  Loader2, CheckCircle2, AlertTriangle, RefreshCw,
-  Shield, Heart, UserPlus, MessageSquare, Repeat2, Star,
-} from "lucide-react";
+  getCampaign,
+  getCampaignSubmissions,
+  type CampaignCategory,
+  type CampaignRow,
+  type PayoutMode,
+  type SubmissionWithVerdict,
+} from "@/lib/supabase";
 
-// ── Types ─────────────────────────────────────────────────────────────────────
+// ── Constants & Helpers ───────────────────────────────────────────────────────
 
-type Campaign = {
-  id: number;
-  creator: string;
-  title: string;
-  description: string;
-  target_platform: string;
-  reward_pool: string;
-  max_participants: number;
-  participant_count: number;
-  status: string;
-  ends_at: number;
-  duration_days: number;
-  distributed: boolean;
-};
+const MAX_PHOTO_BYTES = 5 * 1024 * 1024;
+const ALLOWED_IMAGE_TYPES = new Set([
+  "image/jpeg",
+  "image/jpg",
+  "image/png",
+  "image/webp",
+  "image/gif",
+]);
 
-type Participant = {
-  address: string;
-  content_hash: string | null;
-  post_url: string | null;
-  joined_at: number;
-  reward_claimed: boolean;
-  reward_amount: string;
-};
-
-type Profile = {
-  display_name: string | null;
-  avatar_url:   string | null;
-  twitter:      string | null;
-};
-
-// ── Helpers ───────────────────────────────────────────────────────────────────
-
-const JOINED_KEY = (addr: string) => `rb_joined_campaigns_${addr}`;
-const SHORT      = (s: string)    => `${s.slice(0, 8)}…${s.slice(-6)}`;
-
-async function sha256hex(str: string): Promise<string> {
-  const enc   = new TextEncoder();
-  const bytes = enc.encode(str);
-  const buf   = await crypto.subtle.digest("SHA-256", bytes.buffer as ArrayBuffer);
-  return Array.from(new Uint8Array(buf))
-    .map(b => b.toString(16).padStart(2, "0"))
-    .join("");
+function shortAddr(addr: string): string {
+  if (addr.length <= 14) return addr;
+  return `${addr.slice(0, 6)}…${addr.slice(-5)}`;
 }
 
-const PLATFORM_COLOR: Record<string, string> = {
-  twitter:  "#1DA1F2",
-  discord:  "#5865F2",
-  telegram: "#26A5E4",
-  linkedin: "#0A66C2",
+function formatXlm(amount: number): string {
+  if (!Number.isFinite(amount) || amount <= 0) return "0";
+  if (amount >= 1000) return amount.toLocaleString(undefined, { maximumFractionDigits: 1 });
+  if (amount >= 10) return amount.toFixed(2).replace(/\.?0+$/, "");
+  return amount.toFixed(3).replace(/\.?0+$/, "");
+}
+
+function formatCountdown(endsAtSec: number): string {
+  const diff = Math.max(0, endsAtSec - Math.floor(Date.now() / 1000));
+  if (diff <= 0) return "Ended";
+  const days = Math.floor(diff / 86400);
+  if (days >= 1) return `${days}d left`;
+  const hours = Math.floor(diff / 3600);
+  if (hours >= 1) return `${hours}h left`;
+  return `${Math.max(1, Math.floor(diff / 60))}m left`;
+}
+
+const CATEGORY_META: Record<
+  CampaignCategory,
+  { label: string; color: string; bg: string; Icon: React.ElementType }
+> = {
+  social: {
+    label: "Social Quest",
+    color: "#3B82F6",
+    bg: "#3B82F61C",
+    Icon: Zap,
+  },
+  hackathon: {
+    label: "Hackathon",
+    color: "#B9752B",
+    bg: "#B9752B20",
+    Icon: Code2,
+  },
+  contest: {
+    label: "Creative Contest",
+    color: "#A855F7",
+    bg: "#A855F71C",
+    Icon: Palette,
+  },
+  irl: {
+    label: "IRL Task",
+    color: "#5A8A52",
+    bg: "#ADC6A328",
+    Icon: MapPin,
+  },
 };
 
-const QUEST_TYPE_META: Record<string, { label: string; color: string; icon: React.ReactNode }> = {
-  post_original: { label: "Original Post", color: "#3B82F6", icon: <Bot       size={10} /> },
-  like_repost:   { label: "Like & Repost", color: "#EC4899", icon: <Heart     size={10} /> },
-  follow:        { label: "Follow",        color: "#22C55E", icon: <UserPlus  size={10} /> },
-  quote_tweet:   { label: "Quote Tweet",   color: "#8B5CF6", icon: <MessageSquare size={10} /> },
+const PAYOUT_META: Record<
+  PayoutMode,
+  { label: string; desc: string; Icon: React.ElementType }
+> = {
+  equal_verified: {
+    label: "Equal Split",
+    desc: "Reward pool is split equally among all AI-verified participants.",
+    Icon: Split,
+  },
+  ranked_tiers: {
+    label: "Ranked Prizes",
+    desc: "Top entries earn tiered percentages of the reward pool.",
+    Icon: Award,
+  },
+  lucky_draw: {
+    label: "Lucky Draw",
+    desc: "Verified entries enter a random draw for winner spots.",
+    Icon: Dice5,
+  },
 };
 
-// ── Step indicator ────────────────────────────────────────────────────────────
+function XLogo({ size = 13 }: { size?: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="currentColor">
+      <path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-4.714-6.231-5.401 6.231H2.741l7.73-8.835L1.254 2.25H8.08l4.253 5.622 5.911-5.622zm-1.161 17.52h1.833L7.084 4.126H5.117z" />
+    </svg>
+  );
+}
 
-function StepDot({ n, current }: { n: number; current: number }) {
-  const done   = current > n;
+interface PrivyActions {
+  login: () => void;
+  linkTwitter: () => Promise<void> | void;
+  getAccessToken: () => Promise<string | null>;
+}
+
+interface VerifiedTweetPreview {
+  text: string;
+  author_name: string | null;
+  author_handle: string | null;
+  url: string;
+}
+
+// ── Step Indicator (Social 3-step) ────────────────────────────────────────────
+
+function StepDot({
+  n,
+  current,
+  dark,
+}: {
+  n: number;
+  current: number;
+  dark: boolean;
+}) {
+  const done = current > n;
   const active = current === n;
   return (
     <div className="flex items-center gap-1.5">
       <div
         className="w-6 h-6 rounded-full flex items-center justify-center text-[11px] font-bold shrink-0 transition-all"
         style={{
-          background: done ? "#22C55E20" : active ? "#D97706" : "#1E1E1E",
-          color:      done ? "#22C55E"   : active ? "#FFF"    : "#6B7280",
-          border:     active ? "none" : `1px solid ${done ? "#22C55E30" : "#2A2A2A"}`,
+          background: done
+            ? "#ADC6A32A"
+            : active
+              ? "#B9752B"
+              : dark
+                ? "#1E1812"
+                : "#EFE8DC",
+          color: done
+            ? "#5A8A52"
+            : active
+              ? "#FFF8F0"
+              : dark
+                ? "#8A7968"
+                : "#7A5D36",
+          border: active
+            ? "none"
+            : `1px solid ${done ? "#ADC6A355" : dark ? "#2E241C" : "#DDD4C2"}`,
         }}
       >
         {done ? <Check size={10} /> : n}
       </div>
       {n < 3 && (
-        <div className="h-px transition-all" style={{ width: 18, background: done ? "#22C55E40" : "#2A2A2A" }} />
+        <div
+          className="h-px transition-all"
+          style={{
+            width: 18,
+            background: done ? "#ADC6A366" : dark ? "#2E241C" : "#DDD4C2",
+          }}
+        />
       )}
     </div>
   );
 }
 
-// ── Eligibility badge ─────────────────────────────────────────────────────────
+// ── Main Inner Page ───────────────────────────────────────────────────────────
 
-function EligBadge({ meets }: { meets: boolean | null }) {
-  if (meets === null) return <Loader2 size={11} className="animate-spin shrink-0" style={{ color: "#6B7280" }} />;
-  if (meets)  return <CheckCircle2 size={11} className="shrink-0" style={{ color: "#22C55E" }} />;
-  return <AlertTriangle size={11} className="shrink-0" style={{ color: "#F87171" }} />;
-}
-
-// ── Page ──────────────────────────────────────────────────────────────────────
-
-export default function QuestDetailPage({
-  params,
+function QuestDetailInner({
+  campaignId,
+  privyActions,
 }: {
-  params: Promise<{ id: string }>;
+  campaignId: number;
+  privyActions: PrivyActions;
 }) {
-  const { id: idStr } = use(params);
-  const campaignId    = Number(idStr);
+  const searchParams = useSearchParams();
+  const checkinFromUrl = (searchParams.get("checkin") ?? "").trim().toUpperCase();
 
-  const { dark }  = useTheme();
+  const { dark } = useTheme();
   const { toast } = useToast();
+  const {
+    ready,
+    authenticated,
+    stellarAddress,
+    twitter,
+    displayName,
+    avatarUrl,
+    balanceXlm,
+    activating,
+    refreshProfile,
+  } = useAuthStore();
 
-  const { address: keplrAddr } = useWalletStore();
+  // Theme tokens
+  const bg = dark ? "#0D0A07" : "#F5F0E8";
+  const card = dark ? "#14100C" : "#FFFFFF";
+  const card2 = dark ? "#0D0A07" : "#F8F4EC";
+  const border = dark ? "#241D16" : "#E2DAC8";
+  const border2 = dark ? "#30261D" : "#D9CEBC";
+  const text = dark ? "#F5F0E8" : "#180E02";
+  const textSub = dark ? "#B8A990" : "#6B4F2C";
+  const textDim = dark ? "#8A7968" : "#8C6A3A";
+  const hdBg = dark ? "#1A140F" : "#F2ECE0";
 
-  const injAddr         = keplrAddr ?? null;
-  const walletKey       = keplrAddr ?? null;
-  const walletConnected = !!walletKey;
+  // Campaign + on-chain + submissions data
+  const [campaignRow, setCampaignRow] = useState<CampaignRow | null>(null);
+  const [onChain, setOnChain] = useState<OnChainCampaign | null>(null);
+  const [submissions, setSubmissions] = useState<SubmissionWithVerdict[]>([]);
+  const [payouts, setPayouts] = useState<OnChainPayoutRecord[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [pageError, setPageError] = useState("");
+  const [refreshingStatus, setRefreshingStatus] = useState(false);
 
-  // ── Theme tokens
-  const bg       = dark ? "#0A0A0A" : "#F5F0E8";
-  const card     = dark ? "#111111" : "#FFFFFF";
-  const card2    = dark ? "#0A0A0A" : "#F5F0EB";
-  const border   = dark ? "#1E1E1E" : "#E2DAC8";
-  const border2  = dark ? "#2A2A2A" : "#DDD6C5";
-  const text     = dark ? "#F5F0E8" : "#180E02";
-  const textSub  = dark ? "#9CA3AF" : "#8C6A3A";
-  const textDim  = dark ? "#6B7280" : "#A08060";
-  const hdBg     = dark ? "#0F0F0F" : "#F0EAE0";
+  // Linking X state
+  const [linkingX, setLinkingX] = useState(false);
 
-  // ── Data state
-  const [campaign,     setCampaign]     = useState<Campaign | null>(null);
-  const [participants, setParticipants] = useState<Participant[]>([]);
-  const [profile,      setProfile]      = useState<Profile>({ display_name: null, avatar_url: null, twitter: null });
-  const [meta,         setMeta]         = useState<CampaignMetadataRow | null>(null);
-  const [injBalance,   setInjBalance]   = useState<number | null>(null);
-  const [loading,      setLoading]      = useState(true);
-  const [pageError,    setPageError]    = useState("");
-
-  // ── Eligibility state (null = unknown / checking)
-  const [meetsNft,       setMeetsNft]       = useState<boolean | null>(null);
-
-  // ── Quest participation state
-  const [hasJoined,    setHasJoined]    = useState(false);
-  const [hasSubmitted, setHasSubmitted] = useState(false);
-  const [myPost,       setMyPost]       = useState<string | null>(null);
-
-  // ── Step (post/quote flows: 1 = generate, 2 = post, 3 = submit)
-  const [questStep, setQuestStep] = useState<1 | 2 | 3>(1);
-
-  // ── AI content generation
-  const [generated,  setGenerated]  = useState("");
+  // Social Quest 3-step state
+  const [socialStep, setSocialStep] = useState<1 | 2 | 3>(1);
+  const [generatedPost, setGeneratedPost] = useState("");
   const [generating, setGenerating] = useState(false);
-  const [copied,     setCopied]     = useState(false);
-
-  // ── Submission
-  const [postUrl,     setPostUrl]     = useState("");
-  const [verifying,   setVerifying]   = useState(false);
+  const [copiedPost, setCopiedPost] = useState(false);
+  const [postUrl, setPostUrl] = useState("");
+  const [verifyingTweet, setVerifyingTweet] = useState(false);
+  const [verifiedTweet, setVerifiedTweet] = useState<VerifiedTweetPreview | null>(
+    null,
+  );
   const [verifyError, setVerifyError] = useState("");
-  const [submitting,  setSubmitting]  = useState(false);
+
+  // Hackathon form state
+  const [projectTitle, setProjectTitle] = useState("");
+  const [repoUrl, setRepoUrl] = useState("");
+  const [demoUrl, setDemoUrl] = useState("");
+  const [pitchText, setPitchText] = useState("");
+  const [polishingPitch, setPolishingPitch] = useState(false);
+
+  // Creative Contest form state
+  const [contestUrl, setContestUrl] = useState("");
+  const [contestDesc, setContestDesc] = useState("");
+
+  // IRL Task form state
+  const [checkinCode, setCheckinCode] = useState(checkinFromUrl);
+  const [irlNote, setIrlNote] = useState("");
+
+  // Shared Photo upload state (used by Creative Contest & IRL Task)
+  const [photoFile, setPhotoFile] = useState<File | null>(null);
+  const [photoPreview, setPhotoPreview] = useState<string | null>(null);
+  const [photoError, setPhotoError] = useState("");
+  const [dragOver, setDragOver] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  // Submission state
+  const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState("");
 
-  // ── Load campaign + participants + metadata ───────────────────────────────────
+  // Auto-fill check-in code whenever ?checkin= query param is present
   useEffect(() => {
-    if (!CONTRACT_ADDRESS || !campaignId) return;
-    setLoading(true);
-    setPageError("");
-
-    Promise.all([
-      queryContract<Campaign>({ get_campaign: { campaign_id: campaignId } }),
-      queryContract<{ participants: Participant[] }>({ get_participants: { campaign_id: campaignId } }),
-      getCampaignMetadata(campaignId),
-    ])
-      .then(([c, p, m]) => {
-        setCampaign(c);
-        setParticipants(p.participants ?? []);
-        setMeta(m);
-
-        // Auto-distribute trigger (idempotent, gated server-side): if the quest
-        // is done — filled or past its end time — but not distributed, nudge the agent.
-        const nowSec = Math.floor(Date.now() / 1000);
-        const done   = c.participant_count >= c.max_participants || nowSec > c.ends_at;
-        if (done && !c.distributed && c.status?.toLowerCase() !== "cancelled") {
-          fetch("/api/agent/distribute", {
-            method:  "POST",
-            headers: { "Content-Type": "application/json" },
-            body:    JSON.stringify({ campaign_id: campaignId }),
-          }).catch(() => {});
-        }
-      })
-      .catch(e => setPageError(e?.message ?? "Failed to load quest"))
-      .finally(() => setLoading(false));
-  }, [campaignId]);
-
-  // ── Derive join / submit status ───────────────────────────────────────────────
-  useEffect(() => {
-    if (!injAddr || !participants.length) return;
-    const me = participants.find(p => p.address.toLowerCase() === injAddr.toLowerCase());
-    if (me) {
-      setHasJoined(true);
-      if (me.post_url) { setHasSubmitted(true); setMyPost(me.post_url); }
+    if (checkinFromUrl) {
+      setCheckinCode(checkinFromUrl);
     }
-  }, [participants, injAddr]);
+  }, [checkinFromUrl]);
 
-  // ── Load profile ──────────────────────────────────────────────────────────────
+  // Clean up object URL for photo preview
   useEffect(() => {
-    const key = injAddr ?? walletKey;
-    if (!key) return;
-    getProfile(key).then(row => {
-      if (row) setProfile({ display_name: row.display_name, avatar_url: row.avatar_url, twitter: row.twitter ?? null });
-    });
-  }, [injAddr, walletKey]);
-
-  // ── Fetch INJ balance ─────────────────────────────────────────────────────────
-  useEffect(() => {
-    if (!injAddr || !meta || meta.entry_criteria !== "min_inj") return;
-    fetchInjBalance(injAddr).then(setInjBalance);
-  }, [injAddr, meta]);
-
-  // ── NFT holder check ──────────────────────────────────────────────────────────
-  // Supports both CW721 (inj1… contract) and ERC721 (0x… contract on Injective
-  // EVM). For ERC721 we derive the user's 0x address from their Keplr inj address.
-  // Both paths are timeout-capped so a slow RPC never leaves the UI hanging.
-  useEffect(() => {
-    if (!meta || meta.entry_criteria !== "nft_holder" || !meta.nft_contract || !injAddr) return;
-    const contract = meta.nft_contract.trim();
-    let cancelled = false;
-    setMeetsNft(null);
-    const run = async () => {
-      try {
-        if (contract.startsWith("inj")) {
-          const ok = await checkCw721Balance(contract, injAddr);
-          if (!cancelled) setMeetsNft(ok);
-        } else if (contract.startsWith("0x")) {
-          const ok = await checkErc721Balance(contract, injToEvmAddress(injAddr));
-          if (!cancelled) setMeetsNft(ok);
-        } else {
-          if (!cancelled) setMeetsNft(false); // unrecognized format → fail-closed
-        }
-      } catch {
-        if (!cancelled) setMeetsNft(false);
-      }
+    return () => {
+      if (photoPreview) URL.revokeObjectURL(photoPreview);
     };
-    run();
-    return () => { cancelled = true; };
-  }, [meta, injAddr]);
+  }, [photoPreview]);
 
-  // ── Actions ───────────────────────────────────────────────────────────────────
+  // Load campaign metadata + Soroban state + submissions + payouts
+  const loadCampaignData = useCallback(
+    async (opts?: { silent?: boolean }) => {
+      if (!campaignId || Number.isNaN(campaignId)) {
+        setPageError("Invalid campaign ID.");
+        setLoading(false);
+        return;
+      }
+      if (!opts?.silent) {
+        setLoading(true);
+        setPageError("");
+      } else {
+        setRefreshingStatus(true);
+      }
 
-  const generateContent = async () => {
-    if (!campaign) return;
+      try {
+        const [metaRow, chainData, subs] = await Promise.all([
+          getCampaign(campaignId).catch(() => null),
+          queryVaultCampaign(campaignId).catch(() => null),
+          getCampaignSubmissions(campaignId).catch(() => []),
+        ]);
+
+        if (!metaRow && !chainData) {
+          setPageError("Quest not found.");
+          return;
+        }
+
+        setCampaignRow(metaRow);
+        setOnChain(chainData);
+        setSubmissions(subs);
+
+        if (chainData?.status === "Distributed") {
+          const onChainPayouts = await queryVaultPayouts(campaignId).catch(
+            () => [],
+          );
+          setPayouts(onChainPayouts);
+        }
+      } catch (err) {
+        setPageError(
+          err instanceof Error ? err.message : "Failed to load quest.",
+        );
+      } finally {
+        setLoading(false);
+        setRefreshingStatus(false);
+      }
+    },
+    [campaignId],
+  );
+
+  useEffect(() => {
+    void loadCampaignData();
+  }, [loadCampaignData]);
+
+  // Current user's submission
+  const mySubmission = stellarAddress
+    ? submissions.find((s) => s.wallet_address === stellarAddress) ?? null
+    : null;
+
+  // Auto-poll while AI review is pending
+  useEffect(() => {
+    if (!mySubmission || mySubmission.agent_verdict !== null) return;
+    let polls = 0;
+    const timer = setInterval(() => {
+      polls += 1;
+      void loadCampaignData({ silent: true });
+      if (polls >= 10) clearInterval(timer);
+    }, 4500);
+    return () => clearInterval(timer);
+  }, [mySubmission, loadCampaignData]);
+
+  // Derived campaign properties
+  const category: CampaignCategory = (() => {
+    const raw = campaignRow?.category ?? onChain?.category ?? "social";
+    if (raw === "hackathon" || raw === "contest" || raw === "irl") return raw;
+    return "social";
+  })();
+  const catMeta = CATEGORY_META[category];
+  const CatIcon = catMeta.Icon;
+
+  const payoutMode: PayoutMode = campaignRow?.payout_mode ?? "equal_verified";
+  const payoutMeta = PAYOUT_META[payoutMode] ?? PAYOUT_META.equal_verified;
+  const PayoutIcon = payoutMeta.Icon;
+
+  const title = campaignRow?.title ?? onChain?.title ?? `Quest #${campaignId}`;
+  const description = campaignRow?.description ?? "";
+  const poolXlm = onChain ? stroopsToXlm(onChain.reward_pool) : 0;
+  const maxParticipants = onChain?.max_participants ?? 0;
+  const participantCount = submissions.length;
+  const spotsLeft =
+    maxParticipants > 0 ? Math.max(0, maxParticipants - participantCount) : 999;
+  const endsAt = onChain?.ends_at ?? 0;
+  const status = onChain?.status ?? "Active";
+  const nowSec = Math.floor(Date.now() / 1000);
+  const isEnded =
+    status.toLowerCase() !== "active" || (endsAt > 0 && endsAt <= nowSec);
+  const isFull = maxParticipants > 0 && spotsLeft <= 0;
+
+  const creatorWallet = campaignRow?.creator_wallet ?? onChain?.creator ?? "";
+  const isCreator = Boolean(
+    stellarAddress && creatorWallet && stellarAddress === creatorWallet,
+  );
+
+  // Eligibility checks
+  const requiresMinXlm =
+    campaignRow?.entry_criteria === "min_xlm" &&
+    typeof campaignRow.min_xlm === "number" &&
+    campaignRow.min_xlm > 0;
+  const meetsMinXlm =
+    !requiresMinXlm ||
+    balanceXlm === null ||
+    balanceXlm >= (campaignRow?.min_xlm ?? 0);
+
+  // Require linked X ONLY when category === "social"
+  const needsLinkedX = authenticated && category === "social" && !twitter;
+  const entryBlocked = !meetsMinXlm || needsLinkedX;
+
+  // Paid reward calculation
+  const onChainMyPayout = stellarAddress
+    ? payouts.find((p) => p.recipient === stellarAddress) ?? null
+    : null;
+  const paidXlm = (() => {
+    if (mySubmission?.payout_stroops && mySubmission.payout_stroops > 0) {
+      return stroopsToXlm(BigInt(mySubmission.payout_stroops));
+    }
+    if (onChainMyPayout && onChainMyPayout.amount > BigInt(0)) {
+      return stroopsToXlm(onChainMyPayout.amount);
+    }
+    return 0;
+  })();
+  const isPaid = paidXlm > 0;
+  const payoutTxHash =
+    campaignRow?.distribute_tx_hash ?? mySubmission?.tx_hash ?? null;
+
+  // ── Handlers ────────────────────────────────────────────────────────────────
+
+  const handleLinkTwitter = async () => {
+    setLinkingX(true);
+    try {
+      await privyActions.linkTwitter();
+      await refreshProfile(privyActions.getAccessToken);
+      toast.success("X account linked!");
+    } catch (err) {
+      toast.error(
+        err instanceof Error ? err.message : "Could not link X account.",
+      );
+    } finally {
+      setLinkingX(false);
+    }
+  };
+
+  const handleSelectPhoto = (file: File | null) => {
+    setPhotoError("");
+    if (!file) {
+      if (photoPreview) URL.revokeObjectURL(photoPreview);
+      setPhotoFile(null);
+      setPhotoPreview(null);
+      return;
+    }
+    if (!ALLOWED_IMAGE_TYPES.has(file.type.toLowerCase())) {
+      setPhotoError("Unsupported format. Please upload a JPEG, PNG, WebP, or GIF.");
+      return;
+    }
+    if (file.size > MAX_PHOTO_BYTES) {
+      setPhotoError("Image must be 5 MB or smaller.");
+      return;
+    }
+    if (photoPreview) URL.revokeObjectURL(photoPreview);
+    setPhotoFile(file);
+    setPhotoPreview(URL.createObjectURL(file));
+  };
+
+  // Social: AI Post Generator
+  const handleGenerateSocialPost = async () => {
     setGenerating(true);
     try {
       const res = await fetch("/api/generate", {
-        method:  "POST",
+        method: "POST",
         headers: { "Content-Type": "application/json" },
-        body:    JSON.stringify({
-          platform: campaign.target_platform,
-          tone:     "Engaging",
-          topic:    campaign.title,
-          campaign: campaign.description,
+        body: JSON.stringify({
+          campaign_id: campaignId,
+          mode: "post",
+          category: "social",
+          platform: "X",
+          tone: "Authentic",
+          topic: title,
+          campaign: description,
         }),
       });
-      const data = await res.json();
-      setGenerated(data.content ?? "");
+      const data = (await res.json()) as { content?: string };
+      if (data.content) {
+        setGeneratedPost(data.content);
+      } else {
+        throw new Error("Empty response");
+      }
     } catch {
-      setGenerated(
-        `Participating in the "${campaign.title}" campaign on Questa! Earn rewards on @Injective. #Injective #Web3`,
+      const tags = campaignRow?.required_hashtags
+        ? ` ${campaignRow.required_hashtags}`
+        : " #Stellar #Soroban";
+      setGeneratedPost(
+        `Joining "${title}" on QUESTA — verified by AI and rewarded in XLM on Stellar.${tags}`,
       );
     } finally {
       setGenerating(false);
     }
   };
 
-  const copyToClipboard = () => {
-    navigator.clipboard.writeText(generated);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 1800);
+  const handleCopyPost = () => {
+    if (!generatedPost) return;
+    void navigator.clipboard.writeText(generatedPost);
+    setCopiedPost(true);
+    setTimeout(() => setCopiedPost(false), 1800);
   };
 
-  const postOnTwitter = () => {
-    const text = encodeURIComponent(
-      generated || `Participating in the "${campaign?.title}" campaign on Questa! Earn rewards on @Injective. #Injective #Web3`,
-    );
-    let url = `https://twitter.com/intent/tweet?text=${text}`;
-    if (meta?.quest_type === "quote_tweet" && meta.target_tweet_url) {
-      url += `&url=${encodeURIComponent(meta.target_tweet_url)}`;
+  const handleOpenXIntent = () => {
+    const fallbackText = `Joining "${title}" on QUESTA! #Stellar`;
+    const encoded = encodeURIComponent(generatedPost || fallbackText);
+    let url = `https://twitter.com/intent/tweet?text=${encoded}`;
+    if (
+      campaignRow?.quest_type === "quote_tweet" &&
+      campaignRow.target_tweet_url
+    ) {
+      url += `&url=${encodeURIComponent(campaignRow.target_tweet_url)}`;
     }
-    window.open(url, "_blank");
-    setQuestStep(3);
+    window.open(url, "_blank", "noopener,noreferrer");
+    setSocialStep(3);
   };
 
-  const verifyAndSubmit = async () => {
-    if (!postUrl.trim() || !walletKey || !injAddr || !campaign) return;
-    setVerifyError(""); setSubmitError("");
-    setVerifying(true);
+  const handleVerifyTweet = async (): Promise<VerifiedTweetPreview | null> => {
+    const trimmed = postUrl.trim();
+    if (!trimmed) {
+      setVerifyError("Paste the link to your X post first.");
+      return null;
+    }
+    setVerifyError("");
+    setVerifyingTweet(true);
     try {
-      const res  = await fetch(`/api/verify-tweet?url=${encodeURIComponent(postUrl.trim())}`);
-      const data = await res.json();
-      if (!res.ok || data.error) { setVerifyError(data.error ?? "Verification failed"); return; }
-      if (!data.valid) {
-        const msg = data.error ?? "Tweet could not be verified";
+      const res = await fetch(
+        `/api/verify-tweet?url=${encodeURIComponent(trimmed)}`,
+      );
+      const data = (await res.json()) as {
+        valid?: boolean;
+        error?: string;
+        tweet?: {
+          text?: string;
+          author_name?: string | null;
+          author_handle?: string | null;
+        } | null;
+      };
+      if (!res.ok || !data.valid) {
+        const msg = data.error ?? "Could not verify tweet URL.";
         setVerifyError(msg);
-        toast.warning(msg);
-        return;
+        setVerifiedTweet(null);
+        return null;
+      }
+      const preview: VerifiedTweetPreview = {
+        text: data.tweet?.text ?? generatedPost ?? "",
+        author_name: data.tweet?.author_name ?? null,
+        author_handle: data.tweet?.author_handle ?? null,
+        url: trimmed,
+      };
+      setVerifiedTweet(preview);
+      return preview;
+    } catch {
+      setVerifyError("Could not reach verification service. Please try again.");
+      setVerifiedTweet(null);
+      return null;
+    } finally {
+      setVerifyingTweet(false);
+    }
+  };
+
+  // Hackathon / Contest: Polish Pitch with AI
+  const handlePolishPitch = async (target: "hackathon" | "contest") => {
+    setPolishingPitch(true);
+    try {
+      const currentNotes =
+        target === "hackathon"
+          ? [projectTitle ? `Project: ${projectTitle}` : "", pitchText]
+              .filter(Boolean)
+              .join(" — ")
+          : contestDesc;
+
+      const res = await fetch("/api/generate", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          campaign_id: campaignId,
+          mode: "pitch",
+          category: target,
+          tone: "Clear and compelling",
+          topic: currentNotes || title,
+          campaign: description,
+        }),
+      });
+      const data = (await res.json()) as { content?: string };
+      if (data.content) {
+        if (target === "hackathon") {
+          setPitchText(data.content);
+        } else {
+          setContestDesc(data.content);
+        }
+        toast.success("Pitch polished with AI!");
       }
     } catch {
-      const msg = "Could not reach the verification service. Try again.";
-      setVerifyError(msg);
-      toast.warning(msg);
-      return;
+      toast.error("AI polish is temporarily unavailable.");
     } finally {
-      setVerifying(false);
+      setPolishingPitch(false);
     }
-    await submitOnChain(postUrl.trim());
   };
 
-  const quickSubmit = async (proofUrl: string) => {
-    if (!walletKey || !injAddr || !campaign) return;
+  // Unified Submit to POST /api/submissions
+  const submitEntry = async () => {
+    if (!authenticated || !stellarAddress) {
+      privyActions.login();
+      return;
+    }
+
     setSubmitError("");
-    await submitOnChain(proofUrl);
-  };
 
-  const submitOnChain = async (proofUrl: string) => {
-    // Pre-flight: the contract rejects these conditions with an opaque
-    // "Contract execution failed". We already have the campaign loaded, so check
-    // here and give the precise reason without wasting a signed transaction.
-    if (campaign) {
-      const nowSec = Math.floor(Date.now() / 1000);
-      let blockMsg = "";
-      if (campaign.status?.toLowerCase() !== "active") {
-        blockMsg = `This campaign is ${campaign.status} and is no longer accepting submissions.`;
-      } else if (campaign.ends_at <= nowSec) {
-        blockMsg = "This campaign has ended and is no longer accepting submissions.";
-      } else if (!hasJoined && campaign.participant_count >= campaign.max_participants) {
-        blockMsg = "This quest is full — no spots left.";
+    // Category-specific validation before requesting token
+    let socialPreview = verifiedTweet;
+    if (category === "social") {
+      if (!postUrl.trim()) {
+        setSubmitError("Paste your X post URL before submitting.");
+        return;
       }
-      if (blockMsg) {
-        setSubmitError(blockMsg);
-        toast.error(blockMsg, 0);
+      if (!socialPreview || socialPreview.url !== postUrl.trim()) {
+        socialPreview = await handleVerifyTweet();
+        if (!socialPreview) return;
+      }
+    } else if (category === "hackathon") {
+      if (!projectTitle.trim()) {
+        setSubmitError("Enter your Project Title.");
+        return;
+      }
+      if (!repoUrl.trim() || !/^https?:\/\//i.test(repoUrl.trim())) {
+        setSubmitError(
+          "Enter a valid GitHub repository URL (starting with https://).",
+        );
+        return;
+      }
+      if (!pitchText.trim()) {
+        setSubmitError("Add a short pitch explaining what you built.");
+        return;
+      }
+    } else if (category === "contest") {
+      if (!contestUrl.trim() && !photoFile) {
+        setSubmitError("Provide a Submission URL or upload an image proof.");
+        return;
+      }
+      if (!contestDesc.trim()) {
+        setSubmitError("Add a creative description for your entry.");
+        return;
+      }
+    } else if (category === "irl") {
+      if (campaignRow?.checkin_code_hash && !checkinCode.trim()) {
+        setSubmitError("Enter the event Check-In Code (or scan the venue QR).");
+        return;
+      }
+      if (campaignRow?.require_photo && !photoFile) {
+        setSubmitError("A photo proof is required for this IRL task.");
         return;
       }
     }
 
     setSubmitting(true);
-    setSubmitError("");
     try {
-      const contentHash = await sha256hex(proofUrl + (injAddr ?? ""));
-      // The contract's JoinAndSubmit requires post_url (msg.rs: post_url: String).
-      // Omitting it triggers a serde "missing field" deserialization error on-chain.
-      const msg = buildExecuteMsg(injAddr!, {
-        join_and_submit: { campaign_id: campaignId, content_hash: contentHash, post_url: proofUrl },
-      });
-      const txHash = await broadcastWithKeplr(keplrAddr!, msg, SUBMIT_FEE);
+      const token = await privyActions.getAccessToken();
+      if (!token) {
+        setSubmitError("Session expired. Please sign in again.");
+        return;
+      }
 
-      try {
-        const raw = localStorage.getItem(JOINED_KEY(walletKey!)) ?? "[]";
-        const ids: number[] = JSON.parse(raw);
-        if (!ids.includes(campaignId)) { ids.push(campaignId); localStorage.setItem(JOINED_KEY(walletKey!), JSON.stringify(ids)); }
-      } catch { /* non-critical */ }
-      setHasJoined(true);
+      let res: Response;
 
-      const dbKey = injAddr ?? walletKey!;
-      await recordSubmission({ campaign_id: campaignId, wallet_address: dbKey, post_url: proofUrl, tx_hash: txHash, verified: false });
-      setHasSubmitted(true);
-      setMyPost(proofUrl);
-      toast.success("Quest submitted on-chain!");
+      if (photoFile) {
+        const fd = new FormData();
+        fd.append("campaign_id", String(campaignId));
+        fd.append("photo", photoFile);
 
-      // Trigger the Verifier Agent automatically after a successful submission
-      fetch("/api/agent/verify", {
-        method:  "POST",
-        headers: { "Content-Type": "application/json" },
-        body:    JSON.stringify({ campaign_id: campaignId }),
-      }).catch(() => {}); // fire-and-forget — do not block the success UX
-    } catch (e: unknown) {
-      // parseChainError wraps chain failures in an AppError whose user-facing
-      // message is generic and hides the real contract rawLog in `.cause`.
-      // Flatten the whole chain so we can match the actual ContractError string
-      // (see contracts/reward_campaign/src/error.rs) and tell the user exactly
-      // why the contract rejected the submission.
-      const parts: string[] = [];
-      let cur: unknown = e;
-      for (let i = 0; i < 6 && cur; i++) {
-        if (cur instanceof Error) parts.push(cur.message);
-        else parts.push(String(cur));
-        // sdk-ts exceptions (TransactionException) stash the real chain rawLog in
-        // non-standard fields — pull them so the contract reason isn't lost.
-        const o = cur as Record<string, unknown>;
-        for (const k of ["originalMessage", "rawLog", "context", "contextModule"]) {
-          if (o && typeof o[k] === "string" && o[k]) parts.push(`${k}=${o[k]}`);
+        if (category === "contest") {
+          if (contestUrl.trim()) fd.append("post_url", contestUrl.trim());
+          if (contestDesc.trim()) fd.append("pitch_text", contestDesc.trim());
+        } else if (category === "irl") {
+          if (checkinCode.trim()) {
+            fd.append("checkin_code_input", checkinCode.trim().toUpperCase());
+          }
+          if (irlNote.trim()) fd.append("pitch_text", irlNote.trim());
         }
-        cur = o?.cause;
-      }
-      const full = parts.join(" | ");
 
-      let displayMsg = (e instanceof Error ? e.message : String(e)) || "Failed to submit on-chain";
-      if (/missing field|unknown variant|invalid type|parsing.*into|cw_serde|expected/i.test(full)) {
-        displayMsg = "Submission rejected by the contract (malformed message). This is a bug — please report it.";
-      } else if (/content already submitted|already (joined|submitted|participat)/i.test(full)) {
-        displayMsg = "You've already submitted to this quest.";
-      } else if (/campaign is full|\bfull\b|max.*participant/i.test(full)) {
-        displayMsg = "This quest is full — no spots left.";
-      } else if (/has ended|not active|expired|cancelled/i.test(full)) {
-        displayMsg = "This campaign has ended or was cancelled — it's no longer accepting submissions.";
-      } else if (/campaign not found/i.test(full)) {
-        displayMsg = "Campaign not found on-chain. It may have been removed.";
-      } else if (/out of gas|insufficient.*fee|gas/i.test(full)) {
-        displayMsg = "Transaction ran out of gas. Please try again.";
-      } else if (/insufficient|balance/i.test(full)) {
-        displayMsg = "Insufficient INJ balance to cover the transaction fee.";
-      } else if (/sequence/i.test(full)) {
-        displayMsg = "Account sequence mismatch — please try again.";
-      } else if (/rejected|denied|user.*cancel/i.test(full)) {
-        displayMsg = "You rejected the transaction in your wallet.";
+        res = await fetch("/api/submissions", {
+          method: "POST",
+          headers: { Authorization: `Bearer ${token}` },
+          body: fd,
+        });
+      } else {
+        const payload: Record<string, unknown> = { campaign_id: campaignId };
+
+        if (category === "social") {
+          payload.post_url = postUrl.trim();
+          payload.post_text =
+            socialPreview?.text || generatedPost.trim() || null;
+        } else if (category === "hackathon") {
+          payload.repo_url = repoUrl.trim();
+          payload.demo_url = demoUrl.trim() || null;
+          payload.pitch_text = `Project: ${projectTitle.trim()}\n\n${pitchText.trim()}`;
+        } else if (category === "contest") {
+          payload.post_url = contestUrl.trim() || null;
+          payload.demo_url = contestUrl.trim() || null;
+          payload.pitch_text = contestDesc.trim() || null;
+        } else if (category === "irl") {
+          payload.checkin_code_input = checkinCode.trim()
+            ? checkinCode.trim().toUpperCase()
+            : null;
+          payload.pitch_text = irlNote.trim() || null;
+        }
+
+        res = await fetch("/api/submissions", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify(payload),
+        });
       }
-      console.error("[submitOnChain] failed:", full);
-      setSubmitError(displayMsg);
-      toast.error(displayMsg, 0);
+
+      const data = (await res.json()) as {
+        error?: string;
+        submission?: SubmissionWithVerdict;
+      };
+
+      if (!res.ok) {
+        const msg = data.error ?? "Submission failed. Please try again.";
+        setSubmitError(msg);
+        toast.error(msg);
+        return;
+      }
+
+      if (data.submission) {
+        setSubmissions((prev) => [...prev, data.submission!]);
+      } else {
+        await loadCampaignData({ silent: true });
+      }
+      toast.success("Entry submitted! AI review is underway.");
+    } catch (err) {
+      const msg =
+        err instanceof Error ? err.message : "Network error submitting entry.";
+      setSubmitError(msg);
+      toast.error(msg);
     } finally {
       setSubmitting(false);
     }
   };
 
-  // ── Derived values ────────────────────────────────────────────────────────────
-
-  const platformColor = PLATFORM_COLOR[campaign?.target_platform?.toLowerCase() ?? ""] ?? "#D97706";
-  const rewardInj     = campaign ? (Number(BigInt(campaign.reward_pool)) / 1e18).toFixed(2) : "0";
-  const perPart       = campaign && campaign.max_participants > 0
-    ? (Number(BigInt(campaign.reward_pool)) / 1e18 / campaign.max_participants).toFixed(3)
-    : "0";
-  const spotsLeft = campaign ? campaign.max_participants - campaign.participant_count : 0;
-  const endsIn    = campaign ? Math.max(0, Math.floor((campaign.ends_at - Date.now() / 1000) / 86400)) : 0;
-
-  // This wallet's on-chain reward (set once the campaign is distributed).
-  const myParticipant = participants.find(
-    p => p.address.toLowerCase() === (injAddr ?? "").toLowerCase(),
-  );
-  const myRewardInj = myParticipant && myParticipant.reward_amount
-    ? Number(BigInt(myParticipant.reward_amount)) / 1e18
-    : 0;
-  const isPaid = !!campaign?.distributed && myRewardInj > 0;
-
-  const displayName = profile.display_name
-    ?? (injAddr ? SHORT(injAddr) : walletKey ? SHORT(walletKey) : "—");
-
-  const isCreator = !!(injAddr && campaign && injAddr.toLowerCase() === campaign.creator.toLowerCase());
-
-  const questType    = meta?.quest_type ?? "post_original";
-  const isPostType   = questType === "post_original" || questType === "quote_tweet";
-  const isLikeType   = questType === "like_repost";
-  const isFollowType = questType === "follow";
-  const qtMeta       = QUEST_TYPE_META[questType] ?? QUEST_TYPE_META.post_original;
-
-  const tasksList = (() => {
-    if (isFollowType && meta?.follow_handle) return [
-      `Follow @${meta.follow_handle} on Twitter / X`,
-      `Confirm your follow on-chain`,
-      `Earn your share of ${rewardInj} INJ when campaign ends`,
-    ];
-    if (isLikeType && meta?.target_tweet_url) return [
-      `Like the target tweet`,
-      `Repost / Retweet the post`,
-      `Confirm your engagement on-chain`,
-      `Earn your share of ${rewardInj} INJ when campaign ends`,
-    ];
-    if (questType === "quote_tweet") return [
-      `Quote the target tweet with original content`,
-      `Include required hashtags${meta?.required_hashtags ? `: ${meta.required_hashtags}` : ""}`,
-      `Submit your quote tweet link for verification`,
-      `Earn your share of ${rewardInj} INJ when campaign ends`,
-    ];
-    return [
-      `Post on ${campaign?.target_platform ?? "Twitter"} about this campaign`,
-      `Mention the campaign name & Injective Network`,
-      `Submit your post link for verification`,
-      `Earn your share of ${rewardInj} INJ when campaign ends`,
-    ];
-  })();
-
-  // Eligibility checks
-  const meetsMinInj    = meta?.entry_criteria !== "min_inj"    || injBalance === null || injBalance >= (meta.min_inj ?? 0);
-  const nftBlocked     = meta?.entry_criteria === "nft_holder"    && meetsNft === false;
-  // An X account is required to participate in any quest (verifier needs a handle).
-  const noTwitter      = walletConnected && !profile.twitter;
-  const blocked        = !meetsMinInj || nftBlocked || noTwitter;
-
-  // ── Loading ───────────────────────────────────────────────────────────────────
+  // ── Loading / Error states ──────────────────────────────────────────────────
 
   if (loading) {
     return (
       <div style={{ background: bg, minHeight: "100vh" }}>
         <AppNav />
         <div className="flex justify-center items-center py-32">
-          <Loader2 size={24} className="animate-spin" style={{ color: "#D97706" }} />
+          <Loader2
+            size={24}
+            className="animate-spin"
+            style={{ color: "#B9752B" }}
+          />
         </div>
       </div>
     );
   }
 
-  if (pageError || !campaign) {
+  if (pageError || (!campaignRow && !onChain)) {
     return (
       <div style={{ background: bg, minHeight: "100vh" }}>
         <AppNav />
         <div className="max-w-3xl mx-auto px-4 py-16 text-center">
-          <p className="text-sm mb-4" style={{ color: "#F87171" }}>{pageError || "Quest not found."}</p>
-          <Link href="/quests" className="text-sm" style={{ color: "#D97706" }}>← Back to quests</Link>
+          <p className="text-sm mb-4" style={{ color: "#F87171" }}>
+            {pageError || "Quest not found."}
+          </p>
+          <Link
+            href="/quests"
+            className="text-sm font-medium"
+            style={{ color: "#B9752B" }}
+          >
+            ← Back to quests
+          </Link>
         </div>
       </div>
     );
   }
 
-  // ── Page ──────────────────────────────────────────────────────────────────────
+  // ── Render helpers ──────────────────────────────────────────────────────────
+
+  const rubricItems = campaignRow?.rubric ?? [];
+  const prizeTiers = campaignRow?.prize_tiers ?? [];
+
+  const identityLabel =
+    displayName?.trim() ||
+    (twitter ? `@${twitter}` : null) ||
+    (stellarAddress ? shortAddr(stellarAddress) : "Participant");
+
+  const effectiveVerdict =
+    mySubmission?.creator_override ?? mySubmission?.agent_verdict ?? null;
 
   return (
     <div style={{ background: bg, minHeight: "100vh" }}>
       <AppNav />
 
       <div className="max-w-5xl mx-auto px-4 md:px-8 py-8">
-        <Link href="/quests"
-          className="inline-flex items-center gap-1.5 text-sm mb-8 transition-opacity hover:opacity-70"
+        <Link
+          href="/quests"
+          className="inline-flex items-center gap-1.5 text-sm mb-6 transition-opacity hover:opacity-70"
           style={{ color: textDim }}
         >
           <ArrowLeft size={14} /> All Quests
         </Link>
 
         <div className="grid grid-cols-1 lg:grid-cols-5 gap-6">
-
-          {/* ── LEFT: Campaign info ── */}
-          <div className="lg:col-span-2 space-y-3">
-
-            {/* Header card */}
-            <div className="rounded-xl p-4" style={{ background: card, border: `1px solid ${border}` }}>
-              <div className="flex items-center gap-1.5 mb-2 flex-wrap">
-                <span className="text-[10px] px-2 py-0.5 rounded-full font-medium capitalize"
-                  style={{ background: platformColor + "22", color: platformColor }}>
-                  {campaign.target_platform}
+          {/* ── LEFT COLUMN: Campaign Info, Rubric, Prize Tiers, Venue ── */}
+          <div className="lg:col-span-2 space-y-4">
+            {/* Header Card */}
+            <div
+              className="rounded-2xl p-5"
+              style={{ background: card, border: `1px solid ${border}` }}
+            >
+              <div className="flex items-center gap-1.5 mb-3 flex-wrap">
+                <span
+                  className="text-[11px] px-2.5 py-0.5 rounded-full font-semibold inline-flex items-center gap-1"
+                  style={{ background: catMeta.bg, color: catMeta.color }}
+                >
+                  <CatIcon size={11} /> {catMeta.label}
                 </span>
-                <span className="text-[10px] px-2 py-0.5 rounded-full font-medium flex items-center gap-1"
-                  style={{ background: qtMeta.color + "18", color: qtMeta.color }}>
-                  {qtMeta.icon} {qtMeta.label}
+                <span
+                  className="text-[10px] px-2 py-0.5 rounded-full font-medium inline-flex items-center gap-1"
+                  style={{
+                    background: card2,
+                    color: textDim,
+                    border: `1px solid ${border}`,
+                  }}
+                >
+                  <PayoutIcon size={10} /> {payoutMeta.label}
                 </span>
-                <span className="text-[10px] px-2 py-0.5 rounded-full font-medium"
-                  style={{ background: "#22C55E20", color: "#22C55E" }}>
-                  {campaign.status}
+                <span
+                  className="text-[10px] px-2 py-0.5 rounded-full font-semibold"
+                  style={{
+                    background: isEnded ? "#6B728020" : "#ADC6A328",
+                    color: isEnded ? textDim : "#5A8A52",
+                  }}
+                >
+                  {status === "Distributed"
+                    ? "Paid Out"
+                    : isEnded
+                      ? "Ended"
+                      : "Active"}
                 </span>
-                <span className="ml-auto text-[10px] flex items-center gap-0.5" style={{ color: textDim }}>
-                  <Clock size={10} /> {endsIn}d
-                </span>
-              </div>
-
-              <h1 className="font-bold mb-1.5" style={{ color: text, fontSize: "15px", letterSpacing: "-0.02em" }}>
-                {campaign.title}
-              </h1>
-              <p className="text-xs leading-relaxed line-clamp-3" style={{ color: textSub }}>
-                {campaign.description}
-              </p>
-
-              <div className="mt-3 pt-3 grid grid-cols-3 gap-2" style={{ borderTop: `1px solid ${border}` }}>
-                {[
-                  { label: "Pool",  val: `${rewardInj} INJ`,  icon: <Coins size={11} /> },
-                  { label: "Each",  val: `~${perPart} INJ`,   icon: <Trophy size={11} /> },
-                  { label: "Left",  val: `${spotsLeft}/${campaign.max_participants}`, icon: <Users size={11} /> },
-                ].map(s => (
-                  <div key={s.label} className="rounded-lg p-2 text-center" style={{ background: card2 }}>
-                    <div className="flex items-center justify-center gap-0.5 mb-0.5" style={{ color: "#D97706" }}>{s.icon}</div>
-                    <p className="font-bold text-xs" style={{ color: text }}>{s.val}</p>
-                    <p className="text-[9px]" style={{ color: textDim }}>{s.label}</p>
-                  </div>
-                ))}
-              </div>
-            </div>
-
-            {/* Tasks list */}
-            <div className="rounded-xl overflow-hidden" style={{ background: card, border: `1px solid ${border}` }}>
-              <div className="px-4 py-2.5 flex items-center gap-1.5" style={{ background: hdBg, borderBottom: `1px solid ${border}` }}>
-                <Trophy size={11} style={{ color: textDim }} />
-                <p className="text-[10px] font-bold uppercase tracking-wider" style={{ color: textDim }}>Tasks</p>
-              </div>
-              <div className="px-4 py-3 space-y-1.5">
-                {tasksList.map((t, i) => (
-                  <div key={i} className="flex items-start gap-2 rounded-lg px-2.5 py-2" style={{ background: card2 }}>
-                    <span className="shrink-0 w-4 h-4 rounded-full flex items-center justify-center text-[9px] font-bold mt-px"
-                      style={{ background: "#D9770620", color: "#D97706" }}>
-                      {i + 1}
-                    </span>
-                    <p className="text-[11px] leading-relaxed" style={{ color: textSub }}>{t}</p>
-                  </div>
-                ))}
-              </div>
-            </div>
-
-            {/* Entry criteria info card */}
-            {meta && meta.entry_criteria !== "none" && (
-              <div className="rounded-xl px-4 py-3" style={{ background: "#D9770610", border: "1px solid #D9770630" }}>
-                <p className="text-[10px] font-bold uppercase tracking-wider mb-1.5" style={{ color: "#D97706" }}>
-                  Entry Requirement
-                </p>
-                {meta.entry_criteria === "min_inj" && (
-                  <p className="text-xs" style={{ color: textSub }}>
-                    Minimum <strong style={{ color: text }}>{meta.min_inj} INJ</strong> in wallet required
-                  </p>
+                {!isEnded && endsAt > 0 && (
+                  <span
+                    className="ml-auto text-[11px] flex items-center gap-1"
+                    style={{ color: textDim }}
+                  >
+                    <Clock size={11} /> {formatCountdown(endsAt)}
+                  </span>
                 )}
-                {meta.entry_criteria === "nft_holder" && (
-                  <p className="text-xs" style={{ color: textSub }}>
-                    Must hold an NFT from{" "}
-                    <span className="font-mono text-[10px]" style={{ color: text }}>
-                      {meta.nft_contract ? `${meta.nft_contract.slice(0, 10)}…` : "required collection"}
-                    </span>
+              </div>
+
+              {campaignRow?.org_name && (
+                <p
+                  className="text-[10px] font-semibold uppercase tracking-wider mb-1"
+                  style={{ color: "#B9752B" }}
+                >
+                  {campaignRow.org_name}
+                </p>
+              )}
+
+              <h1
+                className="font-bold mb-2 leading-snug"
+                style={{
+                  color: text,
+                  fontSize: "18px",
+                  letterSpacing: "-0.02em",
+                }}
+              >
+                {title}
+              </h1>
+
+              {description && (
+                <p
+                  className="text-xs leading-relaxed whitespace-pre-line"
+                  style={{ color: textSub }}
+                >
+                  {description}
+                </p>
+              )}
+
+              {/* Stats row */}
+              <div
+                className="mt-4 pt-4 grid grid-cols-3 gap-2"
+                style={{ borderTop: `1px solid ${border}` }}
+              >
+                {[
+                  {
+                    label: "Reward Pool",
+                    val: `${formatXlm(poolXlm)} XLM`,
+                    icon: <Coins size={11} />,
+                  },
+                  {
+                    label: "Payout Mode",
+                    val: payoutMeta.label,
+                    icon: <Trophy size={11} />,
+                  },
+                  {
+                    label: "Spots Left",
+                    val:
+                      maxParticipants > 0
+                        ? `${spotsLeft}/${maxParticipants}`
+                        : `${participantCount}`,
+                    icon: <Users size={11} />,
+                  },
+                ].map((s) => (
+                  <div
+                    key={s.label}
+                    className="rounded-xl p-2.5 text-center"
+                    style={{ background: card2 }}
+                  >
+                    <div
+                      className="flex items-center justify-center mb-0.5"
+                      style={{ color: "#B9752B" }}
+                    >
+                      {s.icon}
+                    </div>
+                    <p
+                      className="font-bold text-xs truncate"
+                      style={{ color: text }}
+                    >
+                      {s.val}
+                    </p>
+                    <p className="text-[9px]" style={{ color: textDim }}>
+                      {s.label}
+                    </p>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            {/* IRL Venue Location Card */}
+            {category === "irl" && (
+              <div
+                className="rounded-2xl p-4"
+                style={{
+                  background: dark ? "#141A13" : "#F3F8F1",
+                  border: "1px solid #ADC6A355",
+                }}
+              >
+                <div className="flex items-center gap-2 mb-1.5">
+                  <MapPin size={14} style={{ color: "#5A8A52" }} />
+                  <p
+                    className="text-[11px] font-bold uppercase tracking-wider"
+                    style={{ color: "#5A8A52" }}
+                  >
+                    Event Venue
+                  </p>
+                </div>
+                <p className="text-xs font-semibold" style={{ color: text }}>
+                  {campaignRow?.irl_location ||
+                    "Check organizer instructions for venue details"}
+                </p>
+                {campaignRow?.require_photo && (
+                  <p className="text-[11px] mt-1.5" style={{ color: textSub }}>
+                    Live photo proof at the venue is required for verification.
                   </p>
                 )}
               </div>
             )}
 
-            {/* Creator admin link */}
+            {/* Social Requirements Card */}
+            {category === "social" &&
+              (campaignRow?.required_hashtags ||
+                campaignRow?.tag_accounts ||
+                campaignRow?.follow_handle) && (
+                <div
+                  className="rounded-2xl overflow-hidden"
+                  style={{ background: card, border: `1px solid ${border}` }}
+                >
+                  <div
+                    className="px-4 py-2.5 flex items-center gap-1.5"
+                    style={{
+                      background: hdBg,
+                      borderBottom: `1px solid ${border}`,
+                    }}
+                  >
+                    <Zap size={11} style={{ color: "#3B82F6" }} />
+                    <p
+                      className="text-[10px] font-bold uppercase tracking-wider"
+                      style={{ color: textDim }}
+                    >
+                      Post Requirements
+                    </p>
+                  </div>
+                  <div className="p-4 space-y-2 text-xs">
+                    {campaignRow.required_hashtags && (
+                      <p style={{ color: textSub }}>
+                        <span style={{ color: textDim }}>Hashtags: </span>
+                        <strong style={{ color: text }}>
+                          {campaignRow.required_hashtags}
+                        </strong>
+                      </p>
+                    )}
+                    {campaignRow.tag_accounts && (
+                      <p style={{ color: textSub }}>
+                        <span style={{ color: textDim }}>Tag accounts: </span>
+                        <strong style={{ color: text }}>
+                          {campaignRow.tag_accounts}
+                        </strong>
+                      </p>
+                    )}
+                    {campaignRow.follow_handle && (
+                      <p style={{ color: textSub }}>
+                        <span style={{ color: textDim }}>Follow: </span>
+                        <strong style={{ color: text }}>
+                          @{campaignRow.follow_handle.replace(/^@/, "")}
+                        </strong>
+                      </p>
+                    )}
+                  </div>
+                </div>
+              )}
+
+            {/* Judging Rubric Card (Hackathon / Contest / any campaign with rubric) */}
+            {rubricItems.length > 0 && (
+              <div
+                className="rounded-2xl overflow-hidden"
+                style={{ background: card, border: `1px solid ${border}` }}
+              >
+                <div
+                  className="px-4 py-2.5 flex items-center gap-1.5"
+                  style={{
+                    background: hdBg,
+                    borderBottom: `1px solid ${border}`,
+                  }}
+                >
+                  <Shield size={11} style={{ color: "#B9752B" }} />
+                  <p
+                    className="text-[10px] font-bold uppercase tracking-wider"
+                    style={{ color: textDim }}
+                  >
+                    AI Judging Rubric
+                  </p>
+                </div>
+                <div className="p-4 space-y-2.5">
+                  {rubricItems.map((item, idx) => (
+                    <div
+                      key={idx}
+                      className="rounded-xl p-3"
+                      style={{ background: card2 }}
+                    >
+                      <div className="flex items-center justify-between gap-2 mb-1">
+                        <span
+                          className="text-xs font-semibold"
+                          style={{ color: text }}
+                        >
+                          {item.name}
+                        </span>
+                        <span
+                          className="text-[10px] font-bold px-2 py-0.5 rounded-full"
+                          style={{
+                            background: "#B9752B20",
+                            color: "#B9752B",
+                          }}
+                        >
+                          {item.weight}%
+                        </span>
+                      </div>
+                      <p
+                        className="text-[11px] leading-relaxed"
+                        style={{ color: textSub }}
+                      >
+                        {item.description}
+                      </p>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {/* Prize Tiers Card */}
+            {(prizeTiers.length > 0 || payoutMode !== "equal_verified") && (
+              <div
+                className="rounded-2xl overflow-hidden"
+                style={{ background: card, border: `1px solid ${border}` }}
+              >
+                <div
+                  className="px-4 py-2.5 flex items-center gap-1.5"
+                  style={{
+                    background: hdBg,
+                    borderBottom: `1px solid ${border}`,
+                  }}
+                >
+                  <Trophy size={11} style={{ color: "#B9752B" }} />
+                  <p
+                    className="text-[10px] font-bold uppercase tracking-wider"
+                    style={{ color: textDim }}
+                  >
+                    Prize Structure · {payoutMeta.label}
+                  </p>
+                </div>
+                <div className="p-4 space-y-2">
+                  <p className="text-[11px]" style={{ color: textSub }}>
+                    {payoutMeta.desc}
+                  </p>
+                  {prizeTiers.length > 0 && (
+                    <div className="space-y-1.5 pt-1">
+                      {prizeTiers.map((tier) => {
+                        const tierXlm = (poolXlm * tier.pct) / 100;
+                        return (
+                          <div
+                            key={tier.rank}
+                            className="flex items-center justify-between rounded-xl px-3 py-2"
+                            style={{ background: card2 }}
+                          >
+                            <span
+                              className="text-xs font-semibold"
+                              style={{ color: text }}
+                            >
+                              {tier.label}
+                            </span>
+                            <span
+                              className="text-xs font-mono font-semibold"
+                              style={{ color: "#B9752B" }}
+                            >
+                              {tier.pct}% ({formatXlm(tierXlm)} XLM)
+                            </span>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                  {payoutMode === "lucky_draw" && campaignRow?.num_winners && (
+                    <p className="text-xs font-semibold" style={{ color: text }}>
+                      {campaignRow.num_winners} winner
+                      {campaignRow.num_winners === 1 ? "" : "s"} will share{" "}
+                      {formatXlm(poolXlm)} XLM
+                    </p>
+                  )}
+                </div>
+              </div>
+            )}
+
+            {/* Entry Criteria Card */}
+            {requiresMinXlm && (
+              <div
+                className="rounded-2xl px-4 py-3.5"
+                style={{
+                  background: "#B9752B14",
+                  border: "1px solid #B9752B33",
+                }}
+              >
+                <p
+                  className="text-[10px] font-bold uppercase tracking-wider mb-1"
+                  style={{ color: "#B9752B" }}
+                >
+                  Entry Requirement
+                </p>
+                <p className="text-xs" style={{ color: textSub }}>
+                  Hold at least{" "}
+                  <strong style={{ color: text }}>
+                    {campaignRow?.min_xlm} XLM
+                  </strong>{" "}
+                  in your Stellar account.
+                  {authenticated && balanceXlm !== null && (
+                    <span
+                      style={{
+                        color: meetsMinXlm ? "#5A8A52" : "#F87171",
+                      }}
+                    >
+                      {" "}
+                      (Your balance: {formatXlm(balanceXlm)} XLM)
+                    </span>
+                  )}
+                </p>
+              </div>
+            )}
+
+            {/* Creator Admin Shortcut */}
             {isCreator && (
-              <Link href={`/campaigns/${campaign.id}`}
-                className="flex items-center gap-2 text-xs px-4 py-3 rounded-xl transition-opacity hover:opacity-80"
-                style={{ background: "#D9770614", border: "1px solid #D9770630", color: "#D97706" }}>
-                <Shield size={13} />
-                You created this campaign — view admin dashboard
-                <ArrowRight size={12} className="ml-auto" />
+              <Link
+                href={`/campaigns/${campaignId}`}
+                className="flex items-center gap-2 text-xs font-semibold px-4 py-3 rounded-2xl transition-opacity hover:opacity-80"
+                style={{
+                  background: "#B9752B18",
+                  border: "1px solid #B9752B38",
+                  color: "#B9752B",
+                }}
+              >
+                <Shield size={14} />
+                You created this campaign — open Admin Console
+                <ArrowRight size={13} className="ml-auto" />
               </Link>
             )}
           </div>
 
-          {/* ── RIGHT: Quest action panel ── */}
+          {/* ── RIGHT COLUMN: Participation & Post-Submission Status ── */}
           <div className="lg:col-span-3">
             <div className="sticky top-20 space-y-4">
-
-              {/* Identity card */}
-              {walletConnected && (
-                <div className="rounded-2xl p-4 flex items-center gap-3"
-                  style={{ background: card, border: `1px solid ${border}` }}>
-                  {profile.avatar_url ? (
+              {/* Signed-in Identity Card */}
+              {authenticated && (
+                <div
+                  className="rounded-2xl p-4 flex items-center gap-3"
+                  style={{ background: card, border: `1px solid ${border}` }}
+                >
+                  {avatarUrl ? (
                     // eslint-disable-next-line @next/next/no-img-element
-                    <img src={profile.avatar_url} alt="avatar" className="w-9 h-9 rounded-full object-cover shrink-0" />
+                    <img
+                      src={avatarUrl}
+                      alt={identityLabel}
+                      className="w-9 h-9 rounded-full object-cover shrink-0"
+                    />
                   ) : (
-                    <div className="w-9 h-9 rounded-full flex items-center justify-center font-bold text-sm shrink-0"
-                      style={{ background: "#D9770620", color: "#D97706" }}>
-                      {displayName.slice(0, 1).toUpperCase()}
+                    <div
+                      className="w-9 h-9 rounded-full flex items-center justify-center font-bold text-sm shrink-0"
+                      style={{ background: "#B9752B22", color: "#B9752B" }}
+                    >
+                      {identityLabel.slice(0, 1).toUpperCase()}
                     </div>
                   )}
                   <div className="min-w-0 flex-1">
-                    <p className="text-sm font-semibold truncate" style={{ color: text }}>{displayName}</p>
-                    {profile.twitter && (
-                      <p className="text-xs truncate" style={{ color: textDim }}>@{profile.twitter}</p>
-                    )}
-                    {!profile.twitter && (
-                      <p className="text-xs font-mono truncate" style={{ color: textDim }}>
-                        {injAddr ? SHORT(injAddr) : walletKey ? SHORT(walletKey) : ""}
-                      </p>
-                    )}
+                    <p
+                      className="text-sm font-semibold truncate"
+                      style={{ color: text }}
+                    >
+                      {identityLabel}
+                    </p>
+                    <p
+                      className="text-xs font-mono truncate"
+                      style={{ color: textDim }}
+                    >
+                      {activating
+                        ? "Activating Stellar account…"
+                        : stellarAddress
+                          ? shortAddr(stellarAddress)
+                          : "Provisioning wallet…"}
+                      {balanceXlm !== null && ` · ${formatXlm(balanceXlm)} XLM`}
+                    </p>
                   </div>
-                  <span className="shrink-0 text-xs px-2 py-0.5 rounded-full flex items-center gap-1 whitespace-nowrap"
-                    style={{ background: "#22C55E18", color: "#22C55E" }}>
-                    <CheckCircle2 size={10} /> Verified
-                  </span>
+                  {twitter && (
+                    <span
+                      className="shrink-0 text-[11px] px-2.5 py-0.5 rounded-full inline-flex items-center gap-1 font-medium"
+                      style={{ background: "#3B82F618", color: "#3B82F6" }}
+                    >
+                      <XLogo size={10} /> @{twitter}
+                    </span>
+                  )}
                 </div>
               )}
 
-              {/* Main quest panel */}
-              <div className="rounded-2xl overflow-hidden" style={{ background: card, border: `1px solid ${border}` }}>
-
-                {/* ── Creator view ─── */}
-                {walletConnected && isCreator && (
-                  <div className="p-6 text-center">
-                    <div className="w-12 h-12 rounded-2xl mx-auto mb-4 flex items-center justify-center"
-                      style={{ background: "#D9770618", border: "1px solid #D9770640" }}>
-                      <Shield size={22} style={{ color: "#D97706" }} />
+              {/* Main Interactive Panel */}
+              <div
+                className="rounded-2xl overflow-hidden"
+                style={{ background: card, border: `1px solid ${border}` }}
+              >
+                {/* 1. Signed Out State */}
+                {ready && !authenticated && (
+                  <div className="p-7 text-center">
+                    <div
+                      className="w-12 h-12 rounded-2xl mx-auto mb-4 flex items-center justify-center"
+                      style={{
+                        background: "#B9752B1A",
+                        border: "1px solid #B9752B38",
+                      }}
+                    >
+                      <Sparkles size={20} style={{ color: "#B9752B" }} />
                     </div>
-                    <h3 className="font-bold mb-2 text-sm" style={{ color: text }}>You created this campaign</h3>
-                    <p className="text-xs mb-4 leading-relaxed" style={{ color: textSub }}>
-                      Campaign creators cannot participate in their own quests.
+                    <h3
+                      className="font-bold mb-2 text-base"
+                      style={{ color: text }}
+                    >
+                      Sign In to Participate
+                    </h3>
+                    <p
+                      className="text-xs mb-5 max-w-sm mx-auto leading-relaxed"
+                      style={{ color: textSub }}
+                    >
+                      Sign in with Email, Google, or X. QUESTA creates your
+                      Stellar account automatically so you can submit entries
+                      and receive XLM payouts with zero gas hassle.
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => privyActions.login()}
+                      className="inline-flex items-center gap-2 px-6 py-2.5 rounded-full text-sm font-semibold transition-opacity hover:opacity-90 cursor-pointer"
+                      style={{
+                        background: "#B9752B",
+                        color: "#FFF8F0",
+                        boxShadow: "0 4px 16px rgba(185,117,43,0.35)",
+                      }}
+                    >
+                      Sign In to Participate <ArrowRight size={14} />
+                    </button>
+                  </div>
+                )}
+
+                {/* 2. Creator Guard */}
+                {authenticated && isCreator && (
+                  <div className="p-7 text-center">
+                    <div
+                      className="w-12 h-12 rounded-2xl mx-auto mb-4 flex items-center justify-center"
+                      style={{
+                        background: "#B9752B1A",
+                        border: "1px solid #B9752B38",
+                      }}
+                    >
+                      <Shield size={22} style={{ color: "#B9752B" }} />
+                    </div>
+                    <h3
+                      className="font-bold mb-2 text-sm"
+                      style={{ color: text }}
+                    >
+                      You created this campaign
+                    </h3>
+                    <p
+                      className="text-xs mb-4 leading-relaxed"
+                      style={{ color: textSub }}
+                    >
+                      Campaign creators cannot submit entries to their own
+                      quests. Manage submissions, AI judging, and XLM payouts in
+                      the Admin Console.
                     </p>
                     <Link
-                      href={`/campaigns/${campaign.id}`}
-                      className="inline-flex items-center gap-1.5 text-xs px-4 py-2 rounded-xl transition-opacity hover:opacity-80"
-                      style={{ background: "#D9770620", border: "1px solid #D9770640", color: "#D97706" }}>
-                      View admin dashboard <ArrowRight size={11} />
+                      href={`/campaigns/${campaignId}`}
+                      className="inline-flex items-center gap-1.5 text-xs font-semibold px-4 py-2 rounded-xl transition-opacity hover:opacity-80"
+                      style={{
+                        background: "#B9752B20",
+                        border: "1px solid #B9752B40",
+                        color: "#B9752B",
+                      }}
+                    >
+                      Open Admin Console <ArrowRight size={12} />
                     </Link>
                   </div>
                 )}
 
-                {/* ── Not connected ─── */}
-                {!walletConnected && (
-                  <div className="p-6 text-center">
-                    <div className="w-12 h-12 rounded-2xl mx-auto mb-4 flex items-center justify-center"
-                      style={{ background: "#D9770618", border: "1px solid #D9770640" }}>
-                      <Zap size={20} style={{ color: "#D97706" }} />
-                    </div>
-                    <h3 className="font-bold mb-2 text-sm" style={{ color: text }}>Connect Wallet to Participate</h3>
-                    <p className="text-xs mb-5 leading-relaxed" style={{ color: textSub }}>
-                      Your wallet address is your on-chain identity. Connect to join this quest and earn rewards.
-                    </p>
-                    <p className="text-xs" style={{ color: textDim }}>
-                      Use the <span style={{ color: "#D97706" }}>Connect Wallet</span> button in the top navbar.
-                    </p>
-                  </div>
-                )}
-
-                {/* ── Campaign ended, not submitted ─── */}
-                {walletConnected && !isCreator && !hasSubmitted && campaign.status?.toLowerCase() !== "active" && (
-                  <div className="p-6 text-center">
-                    <div className="w-12 h-12 rounded-2xl mx-auto mb-4 flex items-center justify-center"
-                      style={{ background: "#6B728018", border: "1px solid #6B728040" }}>
-                      <Clock size={22} style={{ color: "#6B7280" }} />
-                    </div>
-                    <h3 className="font-bold mb-2 text-sm" style={{ color: text }}>Campaign has ended</h3>
-                    <p className="text-xs leading-relaxed" style={{ color: textSub }}>
-                      This quest is no longer accepting new submissions.
-                    </p>
-                  </div>
-                )}
-
-                {/* ── Connected & not yet submitted ─── */}
-                {walletConnected && !isCreator && !hasSubmitted && campaign.status?.toLowerCase() === "active" && (
-                  <div>
-
-                    {/* Entry requirements live check */}
-                    {meta && meta.entry_criteria !== "none" && (
-                      <div className="px-5 pt-4">
-                        <div className="rounded-xl p-3 mb-1" style={{ background: card2, border: `1px solid ${border2}` }}>
-                          <p className="text-xs font-semibold mb-2" style={{ color: "#D97706" }}>Entry Requirements</p>
-
-                          {/* min_inj */}
-                          {meta.entry_criteria === "min_inj" && (
-                            <div className="flex items-center gap-2">
-                              <Coins size={11} style={{ color: "#D97706" }} />
-                              <p className="text-xs flex-1" style={{ color: textSub }}>
-                                Min <strong style={{ color: text }}>{meta.min_inj} INJ</strong> balance required
-                                {injBalance !== null && (
-                                  <span style={{ color: injBalance >= (meta.min_inj ?? 0) ? "#22C55E" : "#F87171" }}>
-                                    {" "}· You have {injBalance.toFixed(3)} INJ
-                                  </span>
-                                )}
-                              </p>
-                              <EligBadge meets={injBalance === null ? null : injBalance >= (meta.min_inj ?? 0)} />
-                            </div>
-                          )}
-
-                          {/* nft_holder */}
-                          {meta.entry_criteria === "nft_holder" && (
-                            <div className="flex items-center gap-2">
-                              <Shield size={11} style={{ color: "#8B5CF6" }} />
-                              <p className="text-xs flex-1" style={{ color: textSub }}>
-                                Must hold NFT from{" "}
-                                <span className="font-mono text-[10px]" style={{ color: text }}>
-                                  {meta.nft_contract
-                                    ? `${meta.nft_contract.slice(0, 10)}…${meta.nft_contract.slice(-6)}`
-                                    : "required collection"}
-                                </span>
-                                {meetsNft === true  && <span style={{ color: "#22C55E" }}> · NFT found ✓</span>}
-                                {meetsNft === false && <span style={{ color: "#F87171" }}> · No NFT found</span>}
-                              </p>
-                              <EligBadge meets={meetsNft} />
-                            </div>
-                          )}
-
+                {/* 3. Post-Submission Live Status + Payout Card */}
+                {authenticated && !isCreator && mySubmission && (
+                  <div className="p-6 space-y-5">
+                    {/* Paid Banner */}
+                    {isPaid && (
+                      <div
+                        className="rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center gap-3 justify-between"
+                        style={{
+                          background: dark ? "#122114" : "#EBF5EA",
+                          border: "1px solid #ADC6A370",
+                        }}
+                      >
+                        <div className="flex items-center gap-3">
+                          <div
+                            className="w-10 h-10 rounded-xl flex items-center justify-center shrink-0"
+                            style={{ background: "#ADC6A335", color: "#5A8A52" }}
+                          >
+                            <Coins size={18} />
+                          </div>
+                          <div>
+                            <p
+                              className="text-sm font-bold"
+                              style={{ color: "#5A8A52" }}
+                            >
+                              Paid +{formatXlm(paidXlm)} XLM
+                            </p>
+                            <p className="text-xs" style={{ color: textSub }}>
+                              Settled directly to your Stellar account
+                            </p>
+                          </div>
                         </div>
-                      </div>
-                    )}
-
-                    {/* Quest full guard */}
-                    {spotsLeft <= 0 && (
-                      <div className="p-5">
-                        <div className="rounded-xl p-4 text-center" style={{ background: card2, border: `1px solid ${border2}` }}>
-                          <p className="text-sm font-semibold mb-1" style={{ color: text }}>Quest Full</p>
-                          <p className="text-xs" style={{ color: textDim }}>All spots have been taken.</p>
-                        </div>
-                      </div>
-                    )}
-
-                    {/* Eligibility blocked banner */}
-                    {noTwitter && spotsLeft > 0 && (
-                      <div className="px-5 pt-2 pb-1">
-                        <div className="rounded-xl p-3 flex items-center justify-between gap-3"
-                          style={{ background: "#1DA1F218", border: "1px solid #1DA1F240" }}>
-                          <p className="text-xs" style={{ color: "#1DA1F2" }}>
-                            Connect your X account before participating in any quest.
-                          </p>
-                          <Link href="/profile"
-                            className="text-xs font-semibold px-3 py-1.5 rounded-lg shrink-0 transition-opacity hover:opacity-80"
-                            style={{ background: "#1DA1F2", color: "#FFF" }}>
-                            Connect X
+                        <div className="flex items-center gap-2 flex-wrap">
+                          {payoutTxHash && (
+                            <a
+                              href={stellarTxUrl(payoutTxHash)}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex items-center gap-1 text-xs font-semibold px-3 py-1.5 rounded-lg transition-opacity hover:opacity-80"
+                              style={{
+                                background: card,
+                                color: "#B9752B",
+                                border: `1px solid ${border}`,
+                              }}
+                            >
+                              Stellar Expert <ExternalLink size={11} />
+                            </a>
+                          )}
+                          <Link
+                            href="/profile"
+                            className="inline-flex items-center gap-1.5 text-xs font-semibold px-3 py-1.5 rounded-lg transition-opacity hover:opacity-85"
+                            style={{
+                              background: "#B9752B",
+                              color: "#FFF8F0",
+                            }}
+                          >
+                            <Wallet size={11} /> Withdraw in Profile
                           </Link>
                         </div>
                       </div>
                     )}
 
-                    {blocked && !noTwitter && spotsLeft > 0 && (
-                      <div className="px-5 pt-2 pb-1">
-                        <div className="rounded-xl p-3" style={{ background: "#7F1D1D20", border: "1px solid #F8717140" }}>
-                          <p className="text-xs" style={{ color: "#F87171" }}>
-                            {!meetsMinInj && <>You need at least <strong>{meta?.min_inj} INJ</strong> in your wallet to participate.</>}
-                            {nftBlocked && <>You don&apos;t hold the required NFT for this quest.</>}
+                    {/* AI Review Status Header */}
+                    <div className="flex items-center justify-between gap-3 flex-wrap">
+                      <div className="flex items-center gap-2.5">
+                        {effectiveVerdict === null ? (
+                          <div
+                            className="w-9 h-9 rounded-xl flex items-center justify-center"
+                            style={{ background: "#B9752B20", color: "#B9752B" }}
+                          >
+                            <Loader2 size={18} className="animate-spin" />
+                          </div>
+                        ) : effectiveVerdict === "approve" ||
+                          mySubmission.verified ? (
+                          <div
+                            className="w-9 h-9 rounded-xl flex items-center justify-center"
+                            style={{ background: "#ADC6A330", color: "#5A8A52" }}
+                          >
+                            <CheckCircle2 size={18} />
+                          </div>
+                        ) : effectiveVerdict === "reject" ? (
+                          <div
+                            className="w-9 h-9 rounded-xl flex items-center justify-center"
+                            style={{ background: "#F8717120", color: "#F87171" }}
+                          >
+                            <XCircle size={18} />
+                          </div>
+                        ) : (
+                          <div
+                            className="w-9 h-9 rounded-xl flex items-center justify-center"
+                            style={{ background: "#F59E0B20", color: "#F59E0B" }}
+                          >
+                            <AlertTriangle size={18} />
+                          </div>
+                        )}
+
+                        <div>
+                          <h3
+                            className="text-sm font-bold"
+                            style={{ color: text }}
+                          >
+                            {effectiveVerdict === null
+                              ? "Pending AI Review"
+                              : effectiveVerdict === "approve" ||
+                                  mySubmission.verified
+                                ? `Approved${
+                                    typeof mySubmission.agent_score === "number"
+                                      ? ` (Score ${Math.round(mySubmission.agent_score)}%)`
+                                      : ""
+                                  }`
+                                : effectiveVerdict === "reject"
+                                  ? `Rejected${
+                                      typeof mySubmission.agent_score === "number"
+                                        ? ` (Score ${Math.round(mySubmission.agent_score)}%)`
+                                        : ""
+                                    }`
+                                  : `Flagged for Review${
+                                      typeof mySubmission.agent_score === "number"
+                                        ? ` (Score ${Math.round(mySubmission.agent_score)}%)`
+                                        : ""
+                                    }`}
+                          </h3>
+                          <p className="text-[11px]" style={{ color: textDim }}>
+                            Submitted{" "}
+                            {new Date(
+                              mySubmission.submitted_at,
+                            ).toLocaleString()}
                           </p>
                         </div>
                       </div>
-                    )}
 
-                    {/* ═══ LIKE & REPOST flow ══════════════════════════════════ */}
-                    {isLikeType && !blocked && (
-                      <div className="p-5">
-                        <div className="flex items-center gap-2 mb-3">
-                          <div className="w-8 h-8 rounded-xl flex items-center justify-center shrink-0"
-                            style={{ background: "#EC489920", border: "1px solid #EC489940" }}>
-                            <Heart size={14} style={{ color: "#EC4899" }} />
-                          </div>
-                          <div>
-                            <p className="text-sm font-semibold" style={{ color: text }}>Like &amp; Repost</p>
-                            <p className="text-xs" style={{ color: textDim }}>Complete both actions on the target tweet</p>
-                          </div>
-                        </div>
-
-                        {meta?.target_tweet_url && (
-                          <div className="rounded-xl p-3 mb-4" style={{ background: card2, border: `1px solid ${border}` }}>
-                            <p className="text-[10px] mb-1" style={{ color: textDim }}>Target tweet</p>
-                            <a href={meta.target_tweet_url} target="_blank" rel="noreferrer"
-                              className="text-xs font-mono truncate block transition-opacity hover:opacity-70"
-                              style={{ color: "#1DA1F2" }}>
-                              {meta.target_tweet_url}
-                            </a>
-                          </div>
-                        )}
-
-                        <a href={meta?.target_tweet_url ?? "https://x.com"} target="_blank" rel="noreferrer"
-                          className="w-full py-3 rounded-xl text-sm font-semibold flex items-center justify-center gap-2 mb-3 transition-opacity hover:opacity-80 no-underline"
-                          style={{ background: "#1DA1F220", border: "1px solid #1DA1F240", color: "#1DA1F2" }}>
-                          <Repeat2 size={14} /> Open Tweet on Twitter / X
-                        </a>
-
-                        <div className="rounded-xl p-3 mb-4 space-y-2" style={{ background: card2 }}>
-                          {["Like the tweet (❤️ button)", "Repost / Retweet it"].map(t => (
-                            <div key={t} className="flex items-center gap-2">
-                              <CheckCircle2 size={11} style={{ color: "#22C55E" }} />
-                              <p className="text-xs" style={{ color: textSub }}>{t}</p>
-                            </div>
-                          ))}
-                        </div>
-
-                        {submitError && (
-                          <div className="rounded-xl p-3 mb-3 flex items-start gap-2"
-                            style={{ background: "#7F1D1D20", border: "1px solid #F8717140" }}>
-                            <AlertTriangle size={12} className="shrink-0 mt-0.5" style={{ color: "#F87171" }} />
-                            <p className="text-xs" style={{ color: "#F87171" }}>{submitError}</p>
-                          </div>
-                        )}
-
-                        <button
-                          onClick={() => quickSubmit(meta?.target_tweet_url ?? `liked+retweeted:${campaignId}`)}
-                          disabled={submitting || spotsLeft <= 0 || blocked}
-                          className="w-full py-3 rounded-xl text-sm font-semibold flex items-center justify-center gap-2 transition-opacity hover:opacity-80 disabled:opacity-40"
-                          style={{ background: "#D97706", color: "#FFF8F0" }}
-                        >
-                          {submitting ? (
-                            <><Loader2 size={14} className="animate-spin" /> Submitting on-chain…</>
-                          ) : (
-                            <><CheckCircle2 size={14} /> I&apos;ve liked &amp; retweeted — Submit Proof</>
-                          )}
-                        </button>
-                      </div>
-                    )}
-
-                    {/* ═══ FOLLOW flow ══════════════════════════════════════════ */}
-                    {isFollowType && !blocked && (
-                      <div className="p-5">
-                        <div className="flex items-center gap-2 mb-3">
-                          <div className="w-8 h-8 rounded-xl flex items-center justify-center shrink-0"
-                            style={{ background: "#22C55E18", border: "1px solid #22C55E30" }}>
-                            <UserPlus size={14} style={{ color: "#22C55E" }} />
-                          </div>
-                          <div>
-                            <p className="text-sm font-semibold" style={{ color: text }}>Follow Account</p>
-                            <p className="text-xs" style={{ color: textDim }}>Follow the required account on Twitter / X</p>
-                          </div>
-                        </div>
-
-                        {meta?.follow_handle && (
-                          <div className="rounded-xl p-3 mb-4 flex items-center gap-3"
-                            style={{ background: card2, border: `1px solid ${border}` }}>
-                            <div className="w-9 h-9 rounded-full flex items-center justify-center shrink-0"
-                              style={{ background: "#1DA1F220" }}>
-                              <UserPlus size={14} style={{ color: "#1DA1F2" }} />
-                            </div>
-                            <div>
-                              <p className="text-sm font-semibold" style={{ color: text }}>@{meta.follow_handle}</p>
-                              <p className="text-xs" style={{ color: textDim }}>Twitter / X account</p>
-                            </div>
-                          </div>
-                        )}
-
-                        <a href={`https://twitter.com/intent/follow?screen_name=${meta?.follow_handle ?? ""}`}
-                          target="_blank" rel="noreferrer"
-                          className="w-full py-3 rounded-xl text-sm font-semibold flex items-center justify-center gap-2 mb-3 transition-opacity hover:opacity-80 no-underline"
-                          style={{ background: "#1DA1F220", border: "1px solid #1DA1F240", color: "#1DA1F2" }}>
-                          <UserPlus size={14} /> Follow @{meta?.follow_handle} on Twitter
-                        </a>
-
-                        {submitError && (
-                          <div className="rounded-xl p-3 mb-3 flex items-start gap-2"
-                            style={{ background: "#7F1D1D20", border: "1px solid #F8717140" }}>
-                            <AlertTriangle size={12} className="shrink-0 mt-0.5" style={{ color: "#F87171" }} />
-                            <p className="text-xs" style={{ color: "#F87171" }}>{submitError}</p>
-                          </div>
-                        )}
-
-                        <button
-                          onClick={() => quickSubmit(`https://twitter.com/intent/follow?screen_name=${meta?.follow_handle ?? campaignId}`)}
-                          disabled={submitting || spotsLeft <= 0 || blocked}
-                          className="w-full py-3 rounded-xl text-sm font-semibold flex items-center justify-center gap-2 transition-opacity hover:opacity-80 disabled:opacity-40"
-                          style={{ background: "#D97706", color: "#FFF8F0" }}
-                        >
-                          {submitting ? (
-                            <><Loader2 size={14} className="animate-spin" /> Submitting on-chain…</>
-                          ) : (
-                            <><CheckCircle2 size={14} /> I&apos;m following — Submit Proof</>
-                          )}
-                        </button>
-                      </div>
-                    )}
-
-                    {/* ═══ POST / QUOTE TWEET flow (3-step wizard) ════════════ */}
-                    {isPostType && !blocked && (
-                      <div>
-                        {/* Step indicator */}
-                        <div className="px-5 py-4 flex items-center gap-0" style={{ borderBottom: `1px solid ${border}` }}>
-                          {([1, 2, 3] as const).map(n => (
-                            <StepDot key={n} n={n} current={questStep} />
-                          ))}
-                          <span className="ml-3 text-xs font-medium" style={{ color: textSub }}>
-                            {questStep === 1 ? "Generate Post" : questStep === 2 ? "Post on Twitter" : "Submit & Verify"}
-                          </span>
-                        </div>
-
-                        <div className="p-5">
-
-                          {/* Step 1: AI generator */}
-                          {questStep === 1 && (
-                            <div>
-                              <div className="flex items-center gap-2 mb-3">
-                                <div className="w-8 h-8 rounded-xl flex items-center justify-center shrink-0"
-                                  style={{ background: "linear-gradient(135deg, #7C3AED, #A78BFA)" }}>
-                                  <Bot size={14} color="#FFF" />
-                                </div>
-                                <div>
-                                  <p className="text-sm font-semibold" style={{ color: text }}>AI Post Generator</p>
-                                  <p className="text-xs" style={{ color: textDim }}>Tailored to this campaign</p>
-                                </div>
-                              </div>
-
-                              {questType === "quote_tweet" && meta?.target_tweet_url && (
-                                <div className="rounded-xl p-3 mb-4" style={{ background: card2, border: `1px solid ${border}` }}>
-                                  <p className="text-[10px] mb-1" style={{ color: textDim }}>You will quote-tweet</p>
-                                  <a href={meta.target_tweet_url} target="_blank" rel="noreferrer"
-                                    className="text-xs truncate block transition-opacity hover:opacity-70"
-                                    style={{ color: "#1DA1F2" }}>
-                                    {meta.target_tweet_url}
-                                  </a>
-                                </div>
-                              )}
-
-                              {!generated ? (
-                                <div className="rounded-xl p-5 text-center mb-4"
-                                  style={{ background: card2, border: "1px dashed " + border2 }}>
-                                  <p className="text-xs mb-4 leading-relaxed" style={{ color: textDim }}>
-                                    Generate a{" "}
-                                    <span className="capitalize font-medium" style={{ color: platformColor }}>
-                                      {campaign.target_platform}
-                                    </span>{" "}
-                                    post based on the campaign brief
-                                  </p>
-                                  <button onClick={generateContent} disabled={generating}
-                                    className="px-4 py-2 rounded-xl text-xs font-medium flex items-center gap-2 mx-auto transition-opacity hover:opacity-80 disabled:opacity-50"
-                                    style={{ background: "linear-gradient(135deg, #7C3AED18, #A78BFA18)", border: "1px solid #7C3AED40", color: "#A78BFA" }}>
-                                    {generating ? <><Loader2 size={11} className="animate-spin" /> Generating…</> : <><Bot size={11} /> Generate Post</>}
-                                  </button>
-                                </div>
-                              ) : (
-                                <div className="mb-4">
-                                  <div className="rounded-xl p-3 mb-2" style={{ background: card2, border: `1px solid ${border2}` }}>
-                                    <textarea value={generated} onChange={e => setGenerated(e.target.value)}
-                                      rows={5}
-                                      className="w-full bg-transparent text-xs leading-relaxed resize-none focus:outline-none"
-                                      style={{ color: textSub }} />
-                                  </div>
-                                  <div className="flex items-center gap-2">
-                                    <button onClick={copyToClipboard}
-                                      className="flex items-center gap-1.5 text-xs px-3 py-1.5 rounded-lg transition-opacity hover:opacity-70"
-                                      style={{ background: card2, border: `1px solid ${border2}`, color: copied ? "#22C55E" : textSub }}>
-                                      {copied ? <><Check size={11} /> Copied</> : <><Copy size={11} /> Copy</>}
-                                    </button>
-                                    <button onClick={generateContent} disabled={generating}
-                                      className="flex items-center gap-1.5 text-xs px-3 py-1.5 rounded-lg transition-opacity hover:opacity-70 disabled:opacity-50"
-                                      style={{ background: card2, border: `1px solid ${border2}`, color: textSub }}>
-                                      <RefreshCw size={11} /> Regenerate
-                                    </button>
-                                  </div>
-                                </div>
-                              )}
-
-                              <button onClick={() => setQuestStep(2)} disabled={!generated || blocked}
-                                className="w-full py-2.5 rounded-xl text-sm font-semibold flex items-center justify-center gap-2 transition-opacity hover:opacity-80 disabled:opacity-40"
-                                style={{ background: "#D97706", color: "#FFF8F0" }}>
-                                Next: Post on {campaign.target_platform} <ArrowRight size={13} />
-                              </button>
-                              <button onClick={() => setQuestStep(2)} disabled={blocked}
-                                className="w-full text-center text-xs mt-2 py-1 transition-opacity hover:opacity-70 disabled:opacity-40"
-                                style={{ color: textDim }}>
-                                Skip — I&apos;ll write my own post
-                              </button>
-                            </div>
-                          )}
-
-                          {/* Step 2: Post on Twitter */}
-                          {questStep === 2 && (
-                            <div>
-                              <p className="text-sm font-semibold mb-1.5" style={{ color: text }}>
-                                {questType === "quote_tweet" ? "Quote Tweet" : `Post on ${campaign.target_platform}`}
-                              </p>
-                              <p className="text-xs mb-4 leading-relaxed" style={{ color: textSub }}>
-                                {questType === "quote_tweet"
-                                  ? "Open Twitter to quote the target tweet. Copy the link to your quote tweet — you'll paste it next."
-                                  : "Use the generated content (or write your own) to create a post. Copy the link to your tweet — you'll paste it in the next step."}
-                              </p>
-
-                              {generated && (
-                                <div className="rounded-xl p-3 mb-4 relative"
-                                  style={{ background: card2, border: `1px solid ${border}` }}>
-                                  <p className="text-xs leading-relaxed line-clamp-4 pr-8" style={{ color: textSub }}>{generated}</p>
-                                  <button onClick={copyToClipboard}
-                                    className="absolute top-2 right-2 p-1.5 rounded-lg transition-opacity hover:opacity-70"
-                                    style={{ background: card2, color: copied ? "#22C55E" : textDim }}>
-                                    {copied ? <Check size={11} /> : <Copy size={11} />}
-                                  </button>
-                                </div>
-                              )}
-
-                              <button onClick={postOnTwitter}
-                                className="w-full py-3 rounded-xl text-sm font-semibold flex items-center justify-center gap-2 mb-3 transition-opacity hover:opacity-80"
-                                style={{ background: "#1DA1F220", border: "1px solid #1DA1F240", color: "#1DA1F2" }}>
-                                <Zap size={14} />
-                                {questType === "quote_tweet" ? "Open Quote Tweet on Twitter / X" : "Open Twitter / X to Post"}
-                              </button>
-
-                              <button onClick={() => setQuestStep(3)}
-                                className="w-full py-2.5 rounded-xl text-sm font-semibold flex items-center justify-center gap-2 transition-opacity hover:opacity-80"
-                                style={{ background: "#D97706", color: "#FFF8F0" }}>
-                                I&apos;ve posted — Submit Link <ArrowRight size={13} />
-                              </button>
-                              <button onClick={() => setQuestStep(1)}
-                                className="w-full text-center text-xs mt-2 py-1 transition-opacity hover:opacity-70"
-                                style={{ color: textDim }}>
-                                ← Back
-                              </button>
-                            </div>
-                          )}
-
-                          {/* Step 3: Submit URL + verify */}
-                          {questStep === 3 && (
-                            <div>
-                              <p className="text-sm font-semibold mb-1.5" style={{ color: text }}>Submit &amp; Verify</p>
-                              <p className="text-xs mb-4 leading-relaxed" style={{ color: textSub }}>
-                                Paste the link to your{" "}
-                                <span className="capitalize" style={{ color: platformColor }}>{campaign.target_platform}</span>{" "}
-                                post. We&apos;ll verify it, then record your submission on-chain permanently.
-                              </p>
-
-                              <input type="url" value={postUrl}
-                                onChange={e => { setPostUrl(e.target.value); setVerifyError(""); setSubmitError(""); }}
-                                placeholder="https://x.com/you/status/…"
-                                className="w-full px-3 py-2.5 rounded-xl text-xs mb-3 focus:outline-none transition-colors"
-                                style={{ background: card2, border: `1px solid ${verifyError || submitError ? "#F87171" : border2}`, color: text }} />
-
-                              {(verifyError || submitError) && (
-                                <div className="rounded-xl p-3 mb-3 flex items-start gap-2"
-                                  style={{ background: "#7F1D1D20", border: "1px solid #F8717140" }}>
-                                  <AlertTriangle size={12} className="shrink-0 mt-0.5" style={{ color: "#F87171" }} />
-                                  <p className="text-xs" style={{ color: "#F87171" }}>{verifyError || submitError}</p>
-                                </div>
-                              )}
-
-                              <button onClick={verifyAndSubmit} disabled={!postUrl.trim() || verifying || submitting || blocked}
-                                className="w-full py-3 rounded-xl text-sm font-semibold flex items-center justify-center gap-2 transition-opacity hover:opacity-80 disabled:opacity-40"
-                                style={{ background: "#D97706", color: "#FFF8F0" }}>
-                                {verifying ? (
-                                  <><Loader2 size={14} className="animate-spin" /> Verifying tweet…</>
-                                ) : submitting ? (
-                                  <><Loader2 size={14} className="animate-spin" /> Recording on-chain…</>
-                                ) : (
-                                  <>Verify &amp; Submit On-chain <CheckCircle2 size={14} /></>
-                                )}
-                              </button>
-
-                              <button onClick={() => setQuestStep(2)}
-                                className="w-full text-center text-xs mt-2 py-1 transition-opacity hover:opacity-70"
-                                style={{ color: textDim }}>
-                                ← Back
-                              </button>
-                            </div>
-                          )}
-                        </div>
-                      </div>
-                    )}
-                  </div>
-                )}
-
-                {/* ── Already submitted ─── */}
-                {walletConnected && !isCreator && hasJoined && hasSubmitted && (
-                  <div className="p-6 text-center">
-                    <div className="w-12 h-12 rounded-full mx-auto mb-4 flex items-center justify-center"
-                      style={{ background: "#22C55E18" }}>
-                      <CheckCircle2 size={22} style={{ color: "#22C55E" }} />
+                      <button
+                        type="button"
+                        onClick={() => void loadCampaignData({ silent: true })}
+                        disabled={refreshingStatus}
+                        className="inline-flex items-center gap-1.5 text-xs px-3 py-1.5 rounded-lg font-medium transition-opacity hover:opacity-80 cursor-pointer"
+                        style={{
+                          background: card2,
+                          color: textSub,
+                          border: `1px solid ${border}`,
+                        }}
+                      >
+                        <RefreshCw
+                          size={12}
+                          className={refreshingStatus ? "animate-spin" : ""}
+                        />
+                        Refresh
+                      </button>
                     </div>
-                    <h3 className="font-bold mb-2 text-sm" style={{ color: text }}>Quest Submitted!</h3>
-                    <p className="text-xs mb-4 leading-relaxed" style={{ color: textSub }}>
-                      Your submission was recorded on the Injective blockchain.
-                      {campaign.distributed
-                        ? " Rewards have been distributed."
-                        : " Rewards distribute automatically when the quest fills or ends."}
-                    </p>
 
-                    {/* Paid badge — shown once rewards distributed to this wallet */}
-                    {isPaid && (
-                      <div className="rounded-xl px-4 py-3 mb-4 inline-flex items-center gap-2 mx-auto"
-                        style={{ background: "#4ADE8018", border: "1px solid #4ADE8040" }}>
-                        <Trophy size={14} style={{ color: "#4ADE80" }} />
-                        <span className="text-sm font-bold" style={{ color: "#4ADE80" }}>
-                          Paid {myRewardInj.toFixed(4)} INJ
-                        </span>
-                      </div>
-                    )}
-                    {myPost && (
-                      <a href={myPost} target="_blank" rel="noreferrer"
-                        className="inline-flex items-center gap-1.5 text-xs px-4 py-2 rounded-xl transition-opacity hover:opacity-80"
-                        style={{ background: "#D9770620", border: "1px solid #D9770640", color: "#D97706" }}>
-                        <ExternalLink size={11} /> View your submission
-                      </a>
-                    )}
-                    {/* Read-only badge when campaign has ended (fix #20) */}
-                    {(campaign.distributed || campaign.status?.toLowerCase() !== "active") && (
-                      <div className="rounded-xl px-3 py-2 mt-4 inline-flex items-center gap-1.5 mx-auto"
-                        style={{ background: "#6B728018", border: "1px solid #6B728040" }}>
-                        <Clock size={10} style={{ color: "#6B7280" }} />
-                        <p className="text-[10px]" style={{ color: "#6B7280" }}>
-                          Campaign ended · Read-only
+                    {/* AI Reasoning */}
+                    {mySubmission.agent_reasoning && (
+                      <div
+                        className="rounded-xl p-4"
+                        style={{
+                          background: card2,
+                          border: `1px solid ${border}`,
+                        }}
+                      >
+                        <div className="flex items-center gap-1.5 mb-1.5">
+                          <Bot size={13} style={{ color: "#B9752B" }} />
+                          <p
+                            className="text-[11px] font-bold uppercase tracking-wider"
+                            style={{ color: textDim }}
+                          >
+                            AI Verifier Reasoning
+                          </p>
+                        </div>
+                        <p
+                          className="text-xs leading-relaxed"
+                          style={{ color: text }}
+                        >
+                          {mySubmission.agent_reasoning}
                         </p>
                       </div>
                     )}
+
+                    {/* Rubric Score Breakdown */}
+                    {mySubmission.rubric_scores &&
+                      Object.keys(mySubmission.rubric_scores).length > 0 && (
+                        <div className="space-y-1.5">
+                          <p
+                            className="text-[11px] font-bold uppercase tracking-wider"
+                            style={{ color: textDim }}
+                          >
+                            Rubric Breakdown
+                          </p>
+                          <div className="grid grid-cols-2 gap-2">
+                            {Object.entries(mySubmission.rubric_scores).map(
+                              ([k, v]) => (
+                                <div
+                                  key={k}
+                                  className="rounded-xl px-3 py-2 flex items-center justify-between"
+                                  style={{
+                                    background: card2,
+                                    border: `1px solid ${border}`,
+                                  }}
+                                >
+                                  <span
+                                    className="text-xs truncate"
+                                    style={{ color: textSub }}
+                                  >
+                                    {k}
+                                  </span>
+                                  <span
+                                    className="text-xs font-bold font-mono"
+                                    style={{ color: "#B9752B" }}
+                                  >
+                                    {Math.round(v)}%
+                                  </span>
+                                </div>
+                              ),
+                            )}
+                          </div>
+                        </div>
+                      )}
+
+                    {/* Submitted Evidence Summary */}
+                    <div
+                      className="rounded-xl p-4 space-y-2 text-xs"
+                      style={{
+                        background: card2,
+                        border: `1px solid ${border}`,
+                      }}
+                    >
+                      <p
+                        className="text-[10px] font-bold uppercase tracking-wider"
+                        style={{ color: textDim }}
+                      >
+                        Your Submitted Proof
+                      </p>
+
+                      {category === "irl" && (
+                        <div className="flex items-center gap-1.5">
+                          <QrCode
+                            size={13}
+                            style={{
+                              color: mySubmission.checkin_verified
+                                ? "#5A8A52"
+                                : "#F59E0B",
+                            }}
+                          />
+                          <span style={{ color: text }}>
+                            Check-in code:{" "}
+                            <strong>
+                              {mySubmission.checkin_verified
+                                ? "Verified"
+                                : "Unverified"}
+                            </strong>
+                          </span>
+                        </div>
+                      )}
+
+                      {mySubmission.post_url && (
+                        <a
+                          href={mySubmission.post_url}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="flex items-center gap-1.5 hover:opacity-75 truncate"
+                          style={{ color: "#B9752B" }}
+                        >
+                          <ExternalLink size={12} className="shrink-0" />
+                          <span className="truncate">
+                            {mySubmission.post_url}
+                          </span>
+                        </a>
+                      )}
+
+                      {mySubmission.repo_url && (
+                        <a
+                          href={mySubmission.repo_url}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="flex items-center gap-1.5 hover:opacity-75 truncate"
+                          style={{ color: "#B9752B" }}
+                        >
+                          <GitBranch size={12} className="shrink-0" />
+                          <span className="truncate">
+                            {mySubmission.repo_url}
+                          </span>
+                        </a>
+                      )}
+
+                      {mySubmission.demo_url &&
+                        mySubmission.demo_url !== mySubmission.post_url && (
+                          <a
+                            href={mySubmission.demo_url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="flex items-center gap-1.5 hover:opacity-75 truncate"
+                            style={{ color: "#B9752B" }}
+                          >
+                            <Globe size={12} className="shrink-0" />
+                            <span className="truncate">
+                              {mySubmission.demo_url}
+                            </span>
+                          </a>
+                        )}
+
+                      {mySubmission.pitch_text && (
+                        <p
+                          className="leading-relaxed whitespace-pre-wrap pt-1"
+                          style={{ color: textSub }}
+                        >
+                          {mySubmission.pitch_text}
+                        </p>
+                      )}
+
+                      {mySubmission.photo_url && (
+                        <div className="pt-2">
+                          {/* eslint-disable-next-line @next/next/no-img-element */}
+                          <img
+                            src={mySubmission.photo_url}
+                            alt="Submitted proof"
+                            className="rounded-xl max-h-56 object-cover border"
+                            style={{ borderColor: border }}
+                          />
+                        </div>
+                      )}
+                    </div>
                   </div>
                 )}
-              </div>
 
-              {/* Participant count pill */}
-              <div className="rounded-xl p-3 flex items-center justify-between"
-                style={{ background: card, border: `1px solid ${border}` }}>
-                <div className="flex items-center gap-2">
-                  <Users size={13} style={{ color: textDim }} />
-                  <span className="text-xs" style={{ color: textSub }}>Participants</span>
-                </div>
-                <span className="text-xs font-bold" style={{ color: text }}>
-                  {campaign.participant_count} / {campaign.max_participants}
-                </span>
+                {/* 4. Campaign Ended (not submitted) */}
+                {authenticated && !isCreator && !mySubmission && isEnded && (
+                  <div className="p-7 text-center">
+                    <div
+                      className="w-12 h-12 rounded-2xl mx-auto mb-4 flex items-center justify-center"
+                      style={{
+                        background: "#6B728018",
+                        border: "1px solid #6B728038",
+                      }}
+                    >
+                      <Clock size={22} style={{ color: textDim }} />
+                    </div>
+                    <h3
+                      className="font-bold mb-2 text-sm"
+                      style={{ color: text }}
+                    >
+                      Campaign has ended
+                    </h3>
+                    <p
+                      className="text-xs leading-relaxed"
+                      style={{ color: textSub }}
+                    >
+                      This quest is no longer accepting new submissions.
+                    </p>
+                  </div>
+                )}
+
+                {/* 5. Campaign Full (not submitted) */}
+                {authenticated &&
+                  !isCreator &&
+                  !mySubmission &&
+                  !isEnded &&
+                  isFull && (
+                    <div className="p-7 text-center">
+                      <Users
+                        size={28}
+                        className="mx-auto mb-3"
+                        style={{ color: textDim }}
+                      />
+                      <h3
+                        className="font-bold mb-1 text-sm"
+                        style={{ color: text }}
+                      >
+                        Quest Full
+                      </h3>
+                      <p className="text-xs" style={{ color: textSub }}>
+                        All participant spots have been filled.
+                      </p>
+                    </div>
+                  )}
+
+                {/* 6. Active Submission Flows (4 Categories) */}
+                {authenticated &&
+                  !isCreator &&
+                  !mySubmission &&
+                  !isEnded &&
+                  !isFull && (
+                    <div className="p-5 sm:p-6 space-y-5">
+                      {/* Inline Link-X Banner — ONLY for Social Quests */}
+                      {needsLinkedX && (
+                        <div
+                          className="rounded-xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                          style={{
+                            background: "#3B82F614",
+                            border: "1px solid #3B82F640",
+                          }}
+                        >
+                          <div className="flex items-start gap-2.5">
+                            <XLogo size={16} />
+                            <div>
+                              <p
+                                className="text-xs font-bold"
+                                style={{ color: text }}
+                              >
+                                Link your X account to submit a Social Quest
+                              </p>
+                              <p
+                                className="text-[11px] mt-0.5"
+                                style={{ color: textSub }}
+                              >
+                                Only Social Quests require a linked X handle for
+                                post verification.
+                              </p>
+                            </div>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => void handleLinkTwitter()}
+                            disabled={linkingX}
+                            className="shrink-0 px-4 py-2 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 transition-opacity hover:opacity-85 disabled:opacity-50 cursor-pointer"
+                            style={{
+                              background: "#180E02",
+                              color: "#FFF8F0",
+                            }}
+                          >
+                            {linkingX ? (
+                              <Loader2 size={12} className="animate-spin" />
+                            ) : (
+                              <XLogo size={12} />
+                            )}
+                            Link X via Privy
+                          </button>
+                        </div>
+                      )}
+
+                      {/* Min XLM Blocked Banner */}
+                      {!meetsMinXlm && (
+                        <div
+                          className="rounded-xl p-3.5 flex items-center gap-2.5"
+                          style={{
+                            background: "#F8717118",
+                            border: "1px solid #F8717140",
+                          }}
+                        >
+                          <AlertTriangle
+                            size={15}
+                            style={{ color: "#F87171" }}
+                            className="shrink-0"
+                          />
+                          <p className="text-xs" style={{ color: "#F87171" }}>
+                            Requires at least {campaignRow?.min_xlm} XLM (you
+                            currently have {formatXlm(balanceXlm ?? 0)} XLM).
+                            Fund your Stellar account in{" "}
+                            <Link href="/profile" className="underline">
+                              Profile
+                            </Link>
+                            .
+                          </p>
+                        </div>
+                      )}
+
+                      {/* ── CATEGORY A: SOCIAL QUEST (3-Step Flow) ── */}
+                      {category === "social" && (
+                        <div className="space-y-5">
+                          <div className="flex items-center justify-between gap-2">
+                            <div className="flex items-center gap-1.5">
+                              <StepDot n={1} current={socialStep} dark={dark} />
+                              <StepDot n={2} current={socialStep} dark={dark} />
+                              <StepDot n={3} current={socialStep} dark={dark} />
+                            </div>
+                            <span
+                              className="text-[11px] font-medium"
+                              style={{ color: textDim }}
+                            >
+                              Step {socialStep} of 3
+                            </span>
+                          </div>
+
+                          {/* Step 1: AI Post Generator */}
+                          <div
+                            className="rounded-xl p-4 space-y-3"
+                            style={{
+                              background: card2,
+                              border: `1px solid ${border}`,
+                            }}
+                          >
+                            <div className="flex items-center justify-between gap-2">
+                              <div>
+                                <p
+                                  className="text-xs font-bold"
+                                  style={{ color: text }}
+                                >
+                                  1. Draft with AI Post Generator
+                                </p>
+                                <p
+                                  className="text-[11px]"
+                                  style={{ color: textDim }}
+                                >
+                                  Powered by the campaign&apos;s knowledge base &
+                                  required hashtags
+                                </p>
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() => void handleGenerateSocialPost()}
+                                disabled={generating}
+                                className="px-3 py-1.5 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 transition-opacity hover:opacity-85 disabled:opacity-50 cursor-pointer"
+                                style={{
+                                  background: "#B9752B",
+                                  color: "#FFF8F0",
+                                }}
+                              >
+                                {generating ? (
+                                  <Loader2 size={12} className="animate-spin" />
+                                ) : (
+                                  <Sparkles size={12} />
+                                )}
+                                {generatedPost ? "Regenerate" : "Generate Post"}
+                              </button>
+                            </div>
+
+                            <textarea
+                              value={generatedPost}
+                              onChange={(e) => setGeneratedPost(e.target.value)}
+                              rows={4}
+                              placeholder="Click Generate Post or write your own authentic post about this campaign…"
+                              className="w-full rounded-xl p-3 text-xs leading-relaxed focus:outline-none resize-none"
+                              style={{
+                                background: card,
+                                border: `1px solid ${border2}`,
+                                color: text,
+                              }}
+                            />
+
+                            <div className="flex items-center justify-between gap-2 flex-wrap">
+                              <button
+                                type="button"
+                                onClick={handleCopyPost}
+                                disabled={!generatedPost}
+                                className="inline-flex items-center gap-1.5 text-xs px-3 py-1.5 rounded-lg font-medium disabled:opacity-40 cursor-pointer"
+                                style={{
+                                  background: card,
+                                  color: textSub,
+                                  border: `1px solid ${border}`,
+                                }}
+                              >
+                                {copiedPost ? (
+                                  <>
+                                    <Check size={12} /> Copied
+                                  </>
+                                ) : (
+                                  <>
+                                    <Copy size={12} /> Copy Text
+                                  </>
+                                )}
+                              </button>
+
+                              {/* Step 2: Open X */}
+                              <button
+                                type="button"
+                                onClick={handleOpenXIntent}
+                                className="inline-flex items-center gap-1.5 text-xs px-4 py-2 rounded-xl font-semibold transition-opacity hover:opacity-85 cursor-pointer"
+                                style={{
+                                  background: "#180E02",
+                                  color: "#FFF8F0",
+                                }}
+                              >
+                                <XLogo size={12} /> 2. Open X &amp; Post
+                                <ExternalLink size={11} />
+                              </button>
+                            </div>
+                          </div>
+
+                          {/* Step 3: Paste URL -> Verify via oEmbed -> Submit */}
+                          <div
+                            className="rounded-xl p-4 space-y-3"
+                            style={{
+                              background: card2,
+                              border: `1px solid ${border}`,
+                            }}
+                          >
+                            <p
+                              className="text-xs font-bold"
+                              style={{ color: text }}
+                            >
+                              3. Paste Post URL &amp; Verify via oEmbed
+                            </p>
+
+                            <div className="flex gap-2">
+                              <input
+                                type="url"
+                                value={postUrl}
+                                onChange={(e) => {
+                                  setPostUrl(e.target.value);
+                                  setVerifiedTweet(null);
+                                  setVerifyError("");
+                                  if (socialStep < 3) setSocialStep(3);
+                                }}
+                                placeholder="https://x.com/yourhandle/status/1234567890"
+                                className="flex-1 rounded-xl px-3 py-2 text-xs focus:outline-none"
+                                style={{
+                                  background: card,
+                                  border: `1px solid ${border2}`,
+                                  color: text,
+                                }}
+                              />
+                              <button
+                                type="button"
+                                onClick={() => void handleVerifyTweet()}
+                                disabled={verifyingTweet || !postUrl.trim()}
+                                className="px-3.5 py-2 rounded-xl text-xs font-semibold shrink-0 inline-flex items-center gap-1.5 disabled:opacity-40 cursor-pointer"
+                                style={{
+                                  background: card,
+                                  color: "#B9752B",
+                                  border: "1px solid #B9752B50",
+                                }}
+                              >
+                                {verifyingTweet ? (
+                                  <Loader2 size={12} className="animate-spin" />
+                                ) : (
+                                  <CheckCircle2 size={12} />
+                                )}
+                                Verify
+                              </button>
+                            </div>
+
+                            {verifyError && (
+                              <p className="text-xs" style={{ color: "#F87171" }}>
+                                {verifyError}
+                              </p>
+                            )}
+
+                            {verifiedTweet && (
+                              <div
+                                className="rounded-xl p-3 space-y-1"
+                                style={{
+                                  background: "#ADC6A31A",
+                                  border: "1px solid #ADC6A355",
+                                }}
+                              >
+                                <p
+                                  className="text-[11px] font-semibold flex items-center gap-1"
+                                  style={{ color: "#5A8A52" }}
+                                >
+                                  <CheckCircle2 size={12} /> Post verified
+                                  {verifiedTweet.author_name
+                                    ? ` · ${verifiedTweet.author_name}`
+                                    : ""}
+                                </p>
+                                {verifiedTweet.text && (
+                                  <p
+                                    className="text-xs leading-relaxed line-clamp-3"
+                                    style={{ color: textSub }}
+                                  >
+                                    {verifiedTweet.text}
+                                  </p>
+                                )}
+                              </div>
+                            )}
+                          </div>
+                        </div>
+                      )}
+
+                      {/* ── CATEGORY B: HACKATHON / BUILDER CONTEST ── */}
+                      {category === "hackathon" && (
+                        <div className="space-y-4">
+                          <div>
+                            <h3
+                              className="text-sm font-bold mb-0.5"
+                              style={{ color: text }}
+                            >
+                              Submit Hackathon Project
+                            </h3>
+                            <p className="text-xs" style={{ color: textDim }}>
+                              Our AI Judge inspects your GitHub repository,
+                              README, and pitch against the campaign rubric.
+                            </p>
+                          </div>
+
+                          <div className="space-y-3">
+                            <div>
+                              <label
+                                className="block text-xs font-semibold mb-1.5"
+                                style={{ color: text }}
+                              >
+                                Project Title *
+                              </label>
+                              <input
+                                type="text"
+                                value={projectTitle}
+                                onChange={(e) => setProjectTitle(e.target.value)}
+                                placeholder="e.g. Soroban PayLink"
+                                className="w-full rounded-xl px-3.5 py-2.5 text-xs focus:outline-none"
+                                style={{
+                                  background: card2,
+                                  border: `1px solid ${border2}`,
+                                  color: text,
+                                }}
+                              />
+                            </div>
+
+                            <div>
+                              <label
+                                className="block text-xs font-semibold mb-1.5"
+                                style={{ color: text }}
+                              >
+                                GitHub Repository URL *
+                              </label>
+                              <div className="relative">
+                                <GitBranch
+                                  size={14}
+                                  className="absolute left-3 top-1/2 -translate-y-1/2"
+                                  style={{ color: textDim }}
+                                />
+                                <input
+                                  type="url"
+                                  value={repoUrl}
+                                  onChange={(e) => setRepoUrl(e.target.value)}
+                                  placeholder="https://github.com/your-org/your-repo"
+                                  className="w-full rounded-xl pl-9 pr-3.5 py-2.5 text-xs focus:outline-none"
+                                  style={{
+                                    background: card2,
+                                    border: `1px solid ${border2}`,
+                                    color: text,
+                                  }}
+                                />
+                              </div>
+                            </div>
+
+                            <div>
+                              <label
+                                className="block text-xs font-semibold mb-1.5"
+                                style={{ color: text }}
+                              >
+                                Live Demo / Pitch Video URL
+                              </label>
+                              <div className="relative">
+                                <Globe
+                                  size={14}
+                                  className="absolute left-3 top-1/2 -translate-y-1/2"
+                                  style={{ color: textDim }}
+                                />
+                                <input
+                                  type="url"
+                                  value={demoUrl}
+                                  onChange={(e) => setDemoUrl(e.target.value)}
+                                  placeholder="https://your-demo.vercel.app or Loom/YouTube link"
+                                  className="w-full rounded-xl pl-9 pr-3.5 py-2.5 text-xs focus:outline-none"
+                                  style={{
+                                    background: card2,
+                                    border: `1px solid ${border2}`,
+                                    color: text,
+                                  }}
+                                />
+                              </div>
+                            </div>
+
+                            <div>
+                              <div className="flex items-center justify-between gap-2 mb-1.5">
+                                <label
+                                  className="text-xs font-semibold"
+                                  style={{ color: text }}
+                                >
+                                  Pitch Writeup *
+                                </label>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    void handlePolishPitch("hackathon")
+                                  }
+                                  disabled={polishingPitch}
+                                  className="inline-flex items-center gap-1 text-[11px] font-semibold px-2.5 py-1 rounded-lg transition-opacity hover:opacity-85 disabled:opacity-50 cursor-pointer"
+                                  style={{
+                                    background: "#B9752B1E",
+                                    color: "#B9752B",
+                                    border: "1px solid #B9752B40",
+                                  }}
+                                >
+                                  {polishingPitch ? (
+                                    <Loader2
+                                      size={11}
+                                      className="animate-spin"
+                                    />
+                                  ) : (
+                                    <Sparkles size={11} />
+                                  )}
+                                  Polish Pitch with AI
+                                </button>
+                              </div>
+                              <textarea
+                                value={pitchText}
+                                onChange={(e) => setPitchText(e.target.value)}
+                                rows={5}
+                                placeholder="Describe the problem you solved, how it uses Stellar / Soroban, and what makes it stand out…"
+                                className="w-full rounded-xl p-3.5 text-xs leading-relaxed focus:outline-none resize-none"
+                                style={{
+                                  background: card2,
+                                  border: `1px solid ${border2}`,
+                                  color: text,
+                                }}
+                              />
+                            </div>
+                          </div>
+                        </div>
+                      )}
+
+                      {/* ── CATEGORY C: CREATIVE / OPEN CONTEST ── */}
+                      {category === "contest" && (
+                        <div className="space-y-4">
+                          <div>
+                            <h3
+                              className="text-sm font-bold mb-0.5"
+                              style={{ color: text }}
+                            >
+                              Submit Creative Entry
+                            </h3>
+                            <p className="text-xs" style={{ color: textDim }}>
+                              Share a link to your work and/or upload an image
+                              (up to 5 MB), plus a short description.
+                            </p>
+                          </div>
+
+                          <div className="space-y-3">
+                            <div>
+                              <label
+                                className="block text-xs font-semibold mb-1.5"
+                                style={{ color: text }}
+                              >
+                                Submission URL (optional if uploading an image)
+                              </label>
+                              <input
+                                type="url"
+                                value={contestUrl}
+                                onChange={(e) => setContestUrl(e.target.value)}
+                                placeholder="https://figma.com/... or portfolio / video / tweet link"
+                                className="w-full rounded-xl px-3.5 py-2.5 text-xs focus:outline-none"
+                                style={{
+                                  background: card2,
+                                  border: `1px solid ${border2}`,
+                                  color: text,
+                                }}
+                              />
+                            </div>
+
+                            {/* Drag-and-drop / File Picker */}
+                            <div>
+                              <label
+                                className="block text-xs font-semibold mb-1.5"
+                                style={{ color: text }}
+                              >
+                                Upload Image (JPEG, PNG, WebP, GIF · max 5 MB)
+                              </label>
+                              <div
+                                onDragOver={(e) => {
+                                  e.preventDefault();
+                                  setDragOver(true);
+                                }}
+                                onDragLeave={() => setDragOver(false)}
+                                onDrop={(e) => {
+                                  e.preventDefault();
+                                  setDragOver(false);
+                                  const f = e.dataTransfer.files?.[0] ?? null;
+                                  handleSelectPhoto(f);
+                                }}
+                                onClick={() => fileInputRef.current?.click()}
+                                className="rounded-xl p-5 text-center cursor-pointer transition-colors"
+                                style={{
+                                  background: dragOver ? "#B9752B14" : card2,
+                                  border: `1.5px dashed ${
+                                    dragOver ? "#B9752B" : border2
+                                  }`,
+                                }}
+                              >
+                                <input
+                                  ref={fileInputRef}
+                                  type="file"
+                                  accept="image/jpeg,image/png,image/webp,image/gif"
+                                  className="hidden"
+                                  onChange={(e) =>
+                                    handleSelectPhoto(
+                                      e.target.files?.[0] ?? null,
+                                    )
+                                  }
+                                />
+                                {photoPreview ? (
+                                  <div
+                                    className="relative inline-block"
+                                    onClick={(e) => e.stopPropagation()}
+                                  >
+                                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                                    <img
+                                      src={photoPreview}
+                                      alt="Selected preview"
+                                      className="max-h-48 rounded-xl object-contain mx-auto"
+                                    />
+                                    <button
+                                      type="button"
+                                      onClick={() => handleSelectPhoto(null)}
+                                      className="absolute -top-2 -right-2 w-6 h-6 rounded-full flex items-center justify-center cursor-pointer"
+                                      style={{
+                                        background: "#180E02",
+                                        color: "#FFF8F0",
+                                      }}
+                                      aria-label="Remove image"
+                                    >
+                                      <X size={12} />
+                                    </button>
+                                  </div>
+                                ) : (
+                                  <div className="space-y-1.5">
+                                    <Upload
+                                      size={20}
+                                      className="mx-auto"
+                                      style={{ color: "#B9752B" }}
+                                    />
+                                    <p
+                                      className="text-xs font-medium"
+                                      style={{ color: text }}
+                                    >
+                                      Drag &amp; drop an image here, or click to
+                                      browse
+                                    </p>
+                                    <p
+                                      className="text-[11px]"
+                                      style={{ color: textDim }}
+                                    >
+                                      Up to 5 MB · SHA-256 hashed for duplicate
+                                      protection
+                                    </p>
+                                  </div>
+                                )}
+                              </div>
+                              {photoError && (
+                                <p
+                                  className="text-xs mt-1.5"
+                                  style={{ color: "#F87171" }}
+                                >
+                                  {photoError}
+                                </p>
+                              )}
+                            </div>
+
+                            <div>
+                              <div className="flex items-center justify-between gap-2 mb-1.5">
+                                <label
+                                  className="text-xs font-semibold"
+                                  style={{ color: text }}
+                                >
+                                  Creative Description *
+                                </label>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    void handlePolishPitch("contest")
+                                  }
+                                  disabled={polishingPitch}
+                                  className="inline-flex items-center gap-1 text-[11px] font-semibold px-2.5 py-1 rounded-lg transition-opacity hover:opacity-85 disabled:opacity-50 cursor-pointer"
+                                  style={{
+                                    background: "#B9752B1E",
+                                    color: "#B9752B",
+                                    border: "1px solid #B9752B40",
+                                  }}
+                                >
+                                  {polishingPitch ? (
+                                    <Loader2
+                                      size={11}
+                                      className="animate-spin"
+                                    />
+                                  ) : (
+                                    <Sparkles size={11} />
+                                  )}
+                                  Polish with AI
+                                </button>
+                              </div>
+                              <textarea
+                                value={contestDesc}
+                                onChange={(e) => setContestDesc(e.target.value)}
+                                rows={4}
+                                placeholder="Explain your concept, tools used, and how it fits the theme…"
+                                className="w-full rounded-xl p-3.5 text-xs leading-relaxed focus:outline-none resize-none"
+                                style={{
+                                  background: card2,
+                                  border: `1px solid ${border2}`,
+                                  color: text,
+                                }}
+                              />
+                            </div>
+                          </div>
+                        </div>
+                      )}
+
+                      {/* ── CATEGORY D: IRL TASK / EVENT BOUNTY ── */}
+                      {category === "irl" && (
+                        <div className="space-y-4">
+                          <div>
+                            <h3
+                              className="text-sm font-bold mb-0.5"
+                              style={{ color: text }}
+                            >
+                              IRL Event Check-In &amp; Proof
+                            </h3>
+                            <p className="text-xs" style={{ color: textDim }}>
+                              Enter the venue Check-In Code and snap a live
+                              photo to verify attendance.
+                            </p>
+                          </div>
+
+                          <div className="space-y-3">
+                            {/* Check-In Code */}
+                            <div>
+                              <div className="flex items-center justify-between gap-2 mb-1.5">
+                                <label
+                                  className="text-xs font-semibold"
+                                  style={{ color: text }}
+                                >
+                                  Check-In Code
+                                  {campaignRow?.checkin_code_hash ? " *" : ""}
+                                </label>
+                                {checkinFromUrl && (
+                                  <span
+                                    className="text-[10px] font-semibold px-2 py-0.5 rounded-full inline-flex items-center gap-1"
+                                    style={{
+                                      background: "#ADC6A32A",
+                                      color: "#5A8A52",
+                                    }}
+                                  >
+                                    <QrCode size={10} /> Auto-filled from QR
+                                    scan
+                                  </span>
+                                )}
+                              </div>
+                              <input
+                                type="text"
+                                value={checkinCode}
+                                onChange={(e) =>
+                                  setCheckinCode(e.target.value.toUpperCase())
+                                }
+                                placeholder="e.g. STLR2026"
+                                className="w-full rounded-xl px-3.5 py-2.5 text-sm font-mono tracking-widest uppercase focus:outline-none"
+                                style={{
+                                  background: card2,
+                                  border: `1px solid ${border2}`,
+                                  color: text,
+                                }}
+                              />
+                            </div>
+
+                            {/* Mobile Camera Capture / Photo Proof */}
+                            <div>
+                              <label
+                                className="block text-xs font-semibold mb-1.5"
+                                style={{ color: text }}
+                              >
+                                Photo Proof{" "}
+                                {campaignRow?.require_photo
+                                  ? "(Required · max 5 MB)"
+                                  : "(Optional · max 5 MB)"}
+                              </label>
+                              <div
+                                className="rounded-xl p-4 text-center"
+                                style={{
+                                  background: card2,
+                                  border: `1.5px dashed ${border2}`,
+                                }}
+                              >
+                                <input
+                                  ref={fileInputRef}
+                                  type="file"
+                                  accept="image/*"
+                                  capture="environment"
+                                  className="hidden"
+                                  onChange={(e) =>
+                                    handleSelectPhoto(
+                                      e.target.files?.[0] ?? null,
+                                    )
+                                  }
+                                />
+                                {photoPreview ? (
+                                  <div className="relative inline-block">
+                                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                                    <img
+                                      src={photoPreview}
+                                      alt="IRL proof preview"
+                                      className="max-h-52 rounded-xl object-contain mx-auto"
+                                    />
+                                    <button
+                                      type="button"
+                                      onClick={() => handleSelectPhoto(null)}
+                                      className="absolute -top-2 -right-2 w-6 h-6 rounded-full flex items-center justify-center cursor-pointer"
+                                      style={{
+                                        background: "#180E02",
+                                        color: "#FFF8F0",
+                                      }}
+                                      aria-label="Remove photo"
+                                    >
+                                      <X size={12} />
+                                    </button>
+                                  </div>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      fileInputRef.current?.click()
+                                    }
+                                    className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-semibold transition-opacity hover:opacity-85 cursor-pointer"
+                                    style={{
+                                      background: "#ADC6A32A",
+                                      color: "#5A8A52",
+                                      border: "1px solid #ADC6A355",
+                                    }}
+                                  >
+                                    <Camera size={15} />
+                                    Snap Photo or Upload Proof
+                                  </button>
+                                )}
+                              </div>
+                              {photoError && (
+                                <p
+                                  className="text-xs mt-1.5"
+                                  style={{ color: "#F87171" }}
+                                >
+                                  {photoError}
+                                </p>
+                              )}
+                            </div>
+
+                            {/* Optional Short Note */}
+                            <div>
+                              <label
+                                className="block text-xs font-semibold mb-1.5"
+                                style={{ color: text }}
+                              >
+                                Short Note (Optional)
+                              </label>
+                              <textarea
+                                value={irlNote}
+                                onChange={(e) => setIrlNote(e.target.value)}
+                                rows={2}
+                                placeholder="e.g. Checked in at Booth B with the Stellar devrel team!"
+                                className="w-full rounded-xl p-3 text-xs leading-relaxed focus:outline-none resize-none"
+                                style={{
+                                  background: card2,
+                                  border: `1px solid ${border2}`,
+                                  color: text,
+                                }}
+                              />
+                            </div>
+                          </div>
+                        </div>
+                      )}
+
+                      {/* Error display */}
+                      {submitError && (
+                        <div
+                          className="rounded-xl p-3 flex items-start gap-2"
+                          style={{
+                            background: "#F8717118",
+                            border: "1px solid #F8717140",
+                          }}
+                        >
+                          <AlertTriangle
+                            size={14}
+                            style={{ color: "#F87171" }}
+                            className="shrink-0 mt-0.5"
+                          />
+                          <p className="text-xs" style={{ color: "#F87171" }}>
+                            {submitError}
+                          </p>
+                        </div>
+                      )}
+
+                      {/* Primary Submit CTA */}
+                      <button
+                        type="button"
+                        onClick={() => void submitEntry()}
+                        disabled={submitting || entryBlocked || activating}
+                        className="w-full py-3 rounded-xl text-sm font-semibold flex items-center justify-center gap-2 transition-opacity hover:opacity-90 disabled:opacity-45 cursor-pointer"
+                        style={{
+                          background: "#B9752B",
+                          color: "#FFF8F0",
+                          boxShadow: "0 4px 16px rgba(185,117,43,0.28)",
+                        }}
+                      >
+                        {submitting ? (
+                          <>
+                            <Loader2 size={15} className="animate-spin" />
+                            Submitting Entry…
+                          </>
+                        ) : (
+                          <>
+                            Submit Entry <ArrowRight size={15} />
+                          </>
+                        )}
+                      </button>
+                    </div>
+                  )}
               </div>
             </div>
           </div>
         </div>
       </div>
     </div>
+  );
+}
+
+// ── Privy Wrapper Bridge ──────────────────────────────────────────────────────
+
+function QuestDetailWithPrivy({ campaignId }: { campaignId: number }) {
+  const { login, linkTwitter, getAccessToken } = usePrivy();
+  return (
+    <QuestDetailInner
+      campaignId={campaignId}
+      privyActions={{ login, linkTwitter, getAccessToken }}
+    />
+  );
+}
+
+function QuestDetailNoPrivy({ campaignId }: { campaignId: number }) {
+  const { toast } = useToast();
+  return (
+    <QuestDetailInner
+      campaignId={campaignId}
+      privyActions={{
+        login: () =>
+          toast.warning("Privy authentication is not configured in this environment."),
+        linkTwitter: () =>
+          toast.warning("Privy authentication is not configured in this environment."),
+        getAccessToken: async () => null,
+      }}
+    />
+  );
+}
+
+export default function QuestDetailPage({
+  params,
+}: {
+  params: Promise<{ id: string }>;
+}) {
+  const { id } = use(params);
+  const campaignId = Number(id);
+
+  return (
+    <Suspense
+      fallback={
+        <div className="min-h-screen flex items-center justify-center">
+          <Loader2
+            size={24}
+            className="animate-spin"
+            style={{ color: "#B9752B" }}
+          />
+        </div>
+      }
+    >
+      {isPrivyConfigured ? (
+        <QuestDetailWithPrivy campaignId={campaignId} />
+      ) : (
+        <QuestDetailNoPrivy campaignId={campaignId} />
+      )}
+    </Suspense>
   );
 }
