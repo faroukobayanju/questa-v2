@@ -5,6 +5,7 @@ import {
   fetchProofEvidence,
 } from "../proof-fetchers";
 import { computePayoutAllocations } from "../payout-math";
+import { visionInspectImage } from "../llm";
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -266,6 +267,105 @@ describe("computePayoutAllocations — exact BigInt stroop math", () => {
           seedHex: "abc",
         }),
       ).toEqual([]);
+    }
+  });
+});
+
+describe("SSRF redirect rejection & visionInspectImage guard", () => {
+  it("blocks 302 redirect from public contest URL to cloud metadata IP", async () => {
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
+      new Response(null, {
+        status: 302,
+        headers: { location: "http://169.254.169.254/latest/meta-data/" },
+      }),
+    );
+
+    const evidence = await fetchProofEvidence(
+      "contest",
+      { post_url: "https://evil.example.com/redirect" },
+      { title: "Design Contest" },
+    );
+
+    expect(evidence.flags).toContain("ssrf_blocked");
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+    expect(fetchSpy.mock.calls[0][1]?.redirect).toBe("manual");
+  });
+
+  it("blocks 302 redirect on hackathon demo_url to localhost", async () => {
+    const fetchSpy = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({ full_name: "org/repo", description: "Demo" }),
+          { status: 200 },
+        ),
+      )
+      .mockResolvedValueOnce(new Response(null, { status: 404 }))
+      .mockResolvedValueOnce(
+        new Response(null, {
+          status: 302,
+          headers: { location: "http://127.0.0.1:8080/internal" },
+        }),
+      );
+
+    const evidence = await fetchProofEvidence(
+      "hackathon",
+      {
+        repo_url: "https://github.com/org/repo",
+        demo_url: "https://demo.example.com/hop",
+      },
+      { title: "Hackathon" },
+    );
+
+    expect(evidence.flags).toContain("ssrf_blocked");
+    expect(evidence.data.demo_reachable).toBe(false);
+    expect(fetchSpy).toHaveBeenCalledTimes(3);
+  });
+
+  it("visionInspectImage rejects private URLs without calling fetch", async () => {
+    const prevGemini = process.env.GEMINI_API_KEY;
+    process.env.GEMINI_API_KEY = "test-gemini-key";
+    const fetchSpy = vi.spyOn(globalThis, "fetch");
+
+    try {
+      const res1 = await visionInspectImage(
+        "http://127.0.0.1:8080/secret.png",
+        "describe",
+      );
+      const res2 = await visionInspectImage(
+        "http://169.254.169.254/latest/meta-data/",
+        "describe",
+      );
+
+      expect(res1).toBeNull();
+      expect(res2).toBeNull();
+      expect(fetchSpy).not.toHaveBeenCalled();
+    } finally {
+      if (prevGemini === undefined) delete process.env.GEMINI_API_KEY;
+      else process.env.GEMINI_API_KEY = prevGemini;
+    }
+  });
+
+  it("visionInspectImage rejects 302 redirect to private IP when downloading image", async () => {
+    const prevGemini = process.env.GEMINI_API_KEY;
+    process.env.GEMINI_API_KEY = "test-gemini-key";
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
+      new Response(null, {
+        status: 302,
+        headers: { location: "http://169.254.169.254/latest/meta-data/" },
+      }),
+    );
+
+    try {
+      const res = await visionInspectImage(
+        "https://public.example.com/photo.jpg",
+        "describe",
+      );
+      expect(res).toBeNull();
+      expect(fetchSpy).toHaveBeenCalledTimes(1);
+    } finally {
+      if (prevGemini === undefined) delete process.env.GEMINI_API_KEY;
+      else process.env.GEMINI_API_KEY = prevGemini;
     }
   });
 });

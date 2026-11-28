@@ -15,6 +15,7 @@ import OpenAI from "openai";
 import { z } from "zod";
 import { AppError } from "../errors";
 import { createRouteLogger } from "../logger";
+import { isSafePublicUrl, safeFetch } from "./proof-fetchers";
 
 const log = createRouteLogger("agent/llm");
 
@@ -139,6 +140,11 @@ export async function visionInspectImage(
   imageUrl: string,
   prompt: string,
 ): Promise<string | null> {
+  if (!isSafePublicUrl(imageUrl)) {
+    log.warn("Vision image URL blocked by SSRF guard");
+    return null;
+  }
+
   const geminiKey = process.env.GEMINI_API_KEY;
   const openaiKey = process.env.OPENAI_API_KEY;
 
@@ -148,7 +154,7 @@ export async function visionInspectImage(
 
   try {
     if (geminiKey) {
-      const imgRes = await fetch(imageUrl, {
+      const imgRes = await safeFetch(imageUrl, {
         signal: AbortSignal.timeout(8_000),
       });
       if (!imgRes.ok) {

@@ -86,7 +86,7 @@ export async function distributeCampaignRewards(
 
   const supabase = getSupabaseServer();
 
-  const [{ data: campaignData }, { data: subsData, error: subsError }] =
+  const [{ data: campaignData, error: campaignError }, { data: subsData, error: subsError }] =
     await Promise.all([
       supabase
         .from("campaigns")
@@ -99,6 +99,11 @@ export async function distributeCampaignRewards(
         .eq("campaign_id", campaignId)
         .order("submitted_at", { ascending: true }),
     ]);
+
+  if (campaignError) {
+    log.error("Failed to load campaign metadata", campaignError, { campaignId });
+    return { distributed: false, reason: "query_failed" };
+  }
 
   if (subsError) {
     log.error("Failed to load campaign submissions", subsError, { campaignId });

@@ -159,6 +159,53 @@ export function isSafePublicUrl(rawUrl: string): boolean {
   return true;
 }
 
+export class SsrfBlockedError extends Error {
+  constructor(message = "URL blocked by SSRF protection") {
+    super(message);
+    this.name = "SsrfBlockedError";
+  }
+}
+
+/**
+ * Fetch a user-supplied public URL while enforcing `isSafePublicUrl` on the
+ * initial URL and every HTTP redirect hop (`redirect: "manual"`).
+ */
+export async function safeFetch(
+  rawUrl: string,
+  init: RequestInit = {},
+  maxRedirects = 3,
+): Promise<Response> {
+  let currentUrl = rawUrl;
+
+  for (let hop = 0; hop <= maxRedirects; hop++) {
+    if (!isSafePublicUrl(currentUrl)) {
+      throw new SsrfBlockedError(`SSRF blocked: ${currentUrl}`);
+    }
+
+    const res = await fetch(currentUrl, {
+      ...init,
+      redirect: "manual",
+    });
+
+    if (res.status >= 300 && res.status < 400) {
+      const location = res.headers.get("location");
+      if (!location || hop === maxRedirects) {
+        throw new SsrfBlockedError("Redirect blocked or exceeded max hops");
+      }
+      try {
+        currentUrl = new URL(location, currentUrl).toString();
+      } catch {
+        throw new SsrfBlockedError("Invalid redirect Location header");
+      }
+      continue;
+    }
+
+    return res;
+  }
+
+  throw new SsrfBlockedError("Exceeded maximum redirect hops");
+}
+
 // ── HTML & GitHub Helpers ─────────────────────────────────────────────────────
 
 function stripHtml(html: string): string {
@@ -402,12 +449,12 @@ async function fetchHackathonEvidence(
       flags.push("ssrf_blocked");
     } else {
       try {
-        let demoRes = await fetch(sub.demo_url, {
+        let demoRes = await safeFetch(sub.demo_url, {
           method: "HEAD",
           signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
         });
         if (demoRes.status === 405) {
-          demoRes = await fetch(sub.demo_url, {
+          demoRes = await safeFetch(sub.demo_url, {
             method: "GET",
             signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
           });
@@ -417,9 +464,9 @@ async function fetchHackathonEvidence(
         summaryParts.push(
           `Demo URL ${demoRes.ok ? "reachable" : "returned " + demoRes.status}.`,
         );
-      } catch {
+      } catch (err) {
         data.demo_reachable = false;
-        flags.push("demo_unreachable");
+        flags.push(err instanceof SsrfBlockedError ? "ssrf_blocked" : "demo_unreachable");
       }
     }
   }
@@ -453,7 +500,7 @@ async function fetchContestEvidence(
       flags.push("ssrf_blocked");
     } else {
       try {
-        const res = await fetch(targetUrl, {
+        const res = await safeFetch(targetUrl, {
           headers: { Accept: "text/html,*/*" },
           signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
         });
@@ -468,8 +515,8 @@ async function fetchContestEvidence(
         } else {
           flags.push("entry_url_unreachable");
         }
-      } catch {
-        flags.push("entry_url_unreachable");
+      } catch (err) {
+        flags.push(err instanceof SsrfBlockedError ? "ssrf_blocked" : "entry_url_unreachable");
       }
     }
   }
