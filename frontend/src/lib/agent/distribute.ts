@@ -1,75 +1,192 @@
 /**
- * Centralized reward distribution gate.
+ * QUESTA v2 — Centralized Soroban Reward Distribution Gate
  *
- * Rewards distribute automatically once a campaign is DONE — either its
- * participant cap is filled OR its end time has passed. This is the single
- * source of truth: both the Verifier (after scoring) and on-view triggers call
- * it. It is idempotent (the contract itself rejects a second distribute, and we
- * also claim an idempotency slot).
+ * Computes exact BigInt stroop allocations from effective approved submissions,
+ * commits a SHA-256 hash of the canonical verdicts JSON on-chain, and executes
+ * `distribute_payouts` from the server-side Soroban operator wallet.
  *
- * SECURITY: imports the agent wallet — server-side only.
+ * SECURITY: imports the operator wallet — server-side only.
  */
-import { queryContract, buildExecuteMsg } from "@/lib/injective";
-import { agentBroadcast, getAgentAddress } from "@/lib/agent/wallet";
-import { checkAndClaimAction, confirmAction, failAction } from "@/lib/idempotency";
-import { isAppError } from "@/lib/errors";
-import { createRouteLogger } from "@/lib/logger";
+import { isAppError } from "../errors";
+import {
+  checkAndClaimAction,
+  confirmAction,
+  failAction,
+  getAgentConfig,
+} from "../idempotency";
+import { createRouteLogger } from "../logger";
+import { queryVaultCampaign, type OnChainCampaign } from "../stellar";
+import {
+  getSupabaseServer,
+  type CampaignRow,
+  type SubmissionWithVerdict,
+} from "../supabase";
+import { computePayoutAllocations, type ApprovedEntry } from "./payout-math";
+import { hashReasoning, operatorDistributePayouts } from "./wallet";
 
 const log = createRouteLogger("agent/distribute");
 
-type CampaignState = {
-  id:                number;
-  status:            string;
-  ends_at:           number;
-  participant_count: number;
-  max_participants:  number;
-  distributed:       boolean;
-};
-
 export type DistributeResult = {
   distributed: boolean;
-  txHash?:     string;
+  txHash?: string;
+  recipientsCount?: number;
+  totalPaidStroops?: string;
+  reasoningHash?: string;
   reason:
+    | "forced"
     | "filled"
     | "ended"
     | "already_distributed"
     | "not_ready"
+    | "auto_distribute_disabled"
     | "cancelled"
     | "in_progress"
+    | "not_found"
     | "query_failed"
     | "agent_unavailable";
 };
 
-export async function maybeDistribute(campaignId: number): Promise<DistributeResult> {
-  let campaign: CampaignState;
+function isEffectiveApproved(sub: SubmissionWithVerdict): boolean {
+  return (
+    sub.creator_override === "approved" ||
+    (!sub.creator_override && sub.agent_verdict === "approve")
+  );
+}
+
+/**
+ * Distribute campaign rewards on Soroban via the operator wallet.
+ *
+ * When `opts?.force !== true`, requires:
+ *   1. `agent_config.auto_distribute === true`
+ *   2. Campaign participant cap filled OR current time >= on-chain `ends_at`
+ */
+export async function distributeCampaignRewards(
+  campaignId: number,
+  opts?: { force?: boolean },
+): Promise<DistributeResult> {
+  const force = opts?.force === true;
+
+  let onChain: OnChainCampaign | null;
   try {
-    campaign = await queryContract<CampaignState>({ get_campaign: { campaign_id: campaignId } });
+    onChain = await queryVaultCampaign(campaignId);
   } catch (err) {
-    log.error("Campaign query failed", err, { campaignId });
+    log.error("On-chain campaign query failed", err, { campaignId });
     return { distributed: false, reason: "query_failed" };
   }
 
-  if (campaign.distributed || campaign.status?.toLowerCase() === "distributed") {
+  if (!onChain) {
+    return { distributed: false, reason: "not_found" };
+  }
+  if (onChain.status === "Distributed") {
     return { distributed: true, reason: "already_distributed" };
   }
-  if (campaign.status?.toLowerCase() === "cancelled") {
+  if (onChain.status === "Cancelled") {
     return { distributed: false, reason: "cancelled" };
   }
 
-  const now   = Math.floor(Date.now() / 1000);
-  const full  = campaign.participant_count >= campaign.max_participants;
-  const ended = now > campaign.ends_at;
-  if (!full && !ended) {
-    return { distributed: false, reason: "not_ready" };
+  const supabase = getSupabaseServer();
+
+  const [{ data: campaignData }, { data: subsData, error: subsError }] =
+    await Promise.all([
+      supabase
+        .from("campaigns")
+        .select("*")
+        .eq("campaign_id", campaignId)
+        .maybeSingle(),
+      supabase
+        .from("submissions")
+        .select("*")
+        .eq("campaign_id", campaignId)
+        .order("submitted_at", { ascending: true }),
+    ]);
+
+  if (subsError) {
+    log.error("Failed to load campaign submissions", subsError, { campaignId });
+    return { distributed: false, reason: "query_failed" };
   }
 
-  // Eligible — distribute from the agent (operator) wallet.
+  const campaignRow = (campaignData as CampaignRow | null) ?? null;
+  if (campaignRow?.distribute_tx_hash) {
+    return {
+      distributed: true,
+      txHash: campaignRow.distribute_tx_hash,
+      reason: "already_distributed",
+    };
+  }
+
+  const submissions = (subsData as SubmissionWithVerdict[] | null) ?? [];
+
+  const now = Math.floor(Date.now() / 1000);
+  const full = submissions.length >= onChain.max_participants;
+  const ended = now >= onChain.ends_at;
+
+  if (!force) {
+    const config = await getAgentConfig(campaignId);
+    if (!config.auto_distribute) {
+      return { distributed: false, reason: "auto_distribute_disabled" };
+    }
+    if (!full && !ended) {
+      return { distributed: false, reason: "not_ready" };
+    }
+  }
+
+  // Filter ONLY effective approved submissions
+  const approvedSubs = submissions.filter(isEffectiveApproved);
+  const approvedEntries: ApprovedEntry[] = approvedSubs.map((s) => ({
+    wallet: s.wallet_address,
+    score: s.agent_score,
+    override_rank: s.override_rank,
+    submitted_at: s.submitted_at,
+  }));
+
+  const payoutMode = campaignRow?.payout_mode ?? "equal_verified";
+  const seedHex = `${campaignId}:${onChain.ends_at}:${approvedEntries
+    .map((e) => e.wallet)
+    .sort()
+    .join(",")}`;
+
+  const allocations = computePayoutAllocations({
+    poolStroops: onChain.reward_pool,
+    payoutMode,
+    approved: approvedEntries,
+    prizeTiers: campaignRow?.prize_tiers ?? undefined,
+    numWinners: campaignRow?.num_winners ?? undefined,
+    seedHex,
+  });
+
+  // Canonical verdicts payload for verifiable on-chain reasoning_hash
+  const canonicalVerdicts = {
+    campaign_id: campaignId,
+    payout_mode: payoutMode,
+    pool_stroops: onChain.reward_pool.toString(),
+    verdicts: submissions.map((s) => ({
+      wallet: s.wallet_address,
+      agent_verdict: s.agent_verdict,
+      agent_score: s.agent_score,
+      creator_override: s.creator_override,
+      override_rank: s.override_rank,
+      effective_approved: isEffectiveApproved(s),
+    })),
+    allocations: allocations.map((a) => ({
+      recipient: a.recipient,
+      amount_stroops: a.amountStroops.toString(),
+    })),
+  };
+  const reasoningHashHex = hashReasoning(JSON.stringify(canonicalVerdicts));
+
+  // Claim idempotency slot before submitting on-chain tx
   let actionId: string;
   try {
     actionId = await checkAndClaimAction({
-      agent:       "verifier",
+      agent: "verifier",
       action_type: "distribute_rewards",
       campaign_id: campaignId,
+      input: {
+        force,
+        payoutMode,
+        recipientsCount: allocations.length,
+        reasoningHash: reasoningHashHex,
+      },
     });
   } catch (err) {
     if (isAppError(err) && err.code === "IDEMPOTENCY_CONFLICT") {
@@ -79,49 +196,95 @@ export async function maybeDistribute(campaignId: number): Promise<DistributeRes
   }
 
   try {
-    const reason    = full ? "filled" : "ended";
-    const reasoning = `Auto-distribute campaign ${campaignId}: ${full ? "participant cap filled" : "campaign end time reached"}.`;
-    const msg       = buildExecuteMsg(getAgentAddress(), { distribute_rewards: { campaign_id: campaignId } });
+    const reason: "forced" | "filled" | "ended" = force
+      ? "forced"
+      : full
+        ? "filled"
+        : "ended";
 
-    const txHash = await agentBroadcast(msg, reasoning);
-    await confirmAction(actionId, { tx_hash: txHash, reasoning, decision: "distribute", confidence: 100 });
+    const txHash = await operatorDistributePayouts({
+      campaignId,
+      recipients: allocations,
+      reasoningHashHex,
+    });
 
-    log.info("Auto-distribution complete", { campaignId, txHash, reason });
-    return { distributed: true, txHash, reason };
+    const totalPaid = allocations.reduce(
+      (acc, a) => acc + a.amountStroops,
+      BigInt(0),
+    );
+    const reasoning = `Distributed campaign ${campaignId} (${reason}, mode=${payoutMode}): ${allocations.length} winner(s), ${totalPaid.toString()} stroops paid, reasoning_hash=${reasoningHashHex}.`;
+
+    // Persist distribute_tx_hash on campaign row
+    await supabase
+      .from("campaigns")
+      .update({ distribute_tx_hash: txHash })
+      .eq("campaign_id", campaignId);
+
+    // Persist per-winner payout_stroops on submissions rows
+    for (const alloc of allocations) {
+      await supabase
+        .from("submissions")
+        .update({ payout_stroops: Number(alloc.amountStroops) })
+        .eq("campaign_id", campaignId)
+        .eq("wallet_address", alloc.recipient);
+    }
+
+    await confirmAction(actionId, {
+      tx_hash: txHash,
+      reasoning,
+      decision: "distribute",
+      confidence: 100,
+    });
+
+    log.info("Soroban distribution complete", {
+      campaignId,
+      txHash,
+      reason,
+      recipientsCount: allocations.length,
+      totalPaidStroops: totalPaid.toString(),
+    });
+
+    return {
+      distributed: true,
+      txHash,
+      recipientsCount: allocations.length,
+      totalPaidStroops: totalPaid.toString(),
+      reasoningHash: reasoningHashHex,
+      reason,
+    };
   } catch (err) {
     const detail = errDetail(err);
 
-    // Concurrency: another trigger already broadcast the identical distribute tx
-    // (same agent sequence) and it's in the mempool. That's not a failure — the
-    // winner will distribute. Leave this row to be stale-reclaimed and report
-    // in_progress instead of erroring.
-    if (/already in the mempool|tx already exists/i.test(detail)) {
-      log.info("Distribute already in mempool (concurrent trigger)", { campaignId });
-      return { distributed: false, reason: "in_progress" };
-    }
-
-    // The contract already distributed between our query and broadcast — success.
-    if (/already distributed/i.test(detail)) {
-      await confirmAction(actionId, { reasoning: "already distributed on-chain", decision: "distribute" }).catch(() => {});
+    if (
+      (isAppError(err) && err.context?.vaultErrorCode === 7) ||
+      /already distributed/i.test(detail)
+    ) {
+      await confirmAction(actionId, {
+        reasoning: "already distributed on-chain",
+        decision: "distribute",
+      }).catch(() => {});
       return { distributed: true, reason: "already_distributed" };
     }
 
-    // Real failure: release the idempotency lock so a later trigger can retry —
-    // otherwise one failed broadcast wedges the campaign as "in_progress".
     await failAction(actionId, detail).catch(() => {});
 
     if (isAppError(err) && err.code === "AGENT_WALLET_MISSING") {
-      log.error("Agent wallet not configured (AGENT_MNEMONIC) — cannot auto-distribute", err, { campaignId });
+      log.error(
+        "Operator wallet not configured (STELLAR_OPERATOR_SECRET) — cannot distribute",
+        err,
+        { campaignId },
+      );
       return { distributed: false, reason: "agent_unavailable" };
     }
-    log.error("Auto-distribution failed", err, { campaignId });
+
+    log.error("Soroban distribution failed", err, { campaignId });
     throw err;
   }
 }
 
-/** Pull the most descriptive message out of an error (AppError stashes chain
- *  detail in context.detail). */
 function errDetail(err: unknown): string {
   const e = err as { message?: string; context?: { detail?: string } };
-  return [e?.context?.detail, e?.message].filter(Boolean).join(" ") || String(err);
+  return (
+    [e?.context?.detail, e?.message].filter(Boolean).join(" ") || String(err)
+  );
 }

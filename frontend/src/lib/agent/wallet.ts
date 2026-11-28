@@ -1,142 +1,212 @@
 /**
- * Server-side agent wallet — signs and broadcasts CosmWasm execute messages
- * using the AGENT_MNEMONIC environment variable.
+ * QUESTA v2 — Server-Side Soroban Operator Wallet
  *
- * SECURITY: AGENT_MNEMONIC must NEVER be referenced client-side.
- * This file must only be imported in server-side code (API routes / server actions).
+ * Signs and submits `distribute_payouts` transactions on Stellar Soroban using
+ * `STELLAR_OPERATOR_SECRET`.
  *
- * The agent wallet is an operator address registered on campaigns that allow
- * autonomous reward distribution.
+ * SECURITY: STELLAR_OPERATOR_SECRET must NEVER be referenced client-side,
+ * logged, or included in error messages/context.
  */
-import {
-  MsgExecuteContractCompat,
-  TxRestApi,
-  ChainRestAuthApi,
-  createTransaction,
-  getTxRawFromTxRawOrDirectSignResponse,
-  PrivateKey,
-} from "@injectivelabs/sdk-ts";
-import { getNetworkEndpoints, Network } from "@injectivelabs/networks";
-import { AppError, parseChainError } from "../errors";
-import { createRouteLogger } from "../logger";
 import crypto from "crypto";
+import {
+  Address,
+  BASE_FEE,
+  Contract,
+  Keypair,
+  StrKey,
+  TransactionBuilder,
+  nativeToScVal,
+  rpc,
+  xdr,
+} from "@stellar/stellar-sdk";
+import { AppError, parseStellarError } from "../errors";
+import { createRouteLogger } from "../logger";
+import {
+  getNetworkPassphrase,
+  getSorobanServer,
+  getVaultContractId,
+  pollStellarTx,
+} from "../stellar";
 
 const log = createRouteLogger("agent/wallet");
 
-const NETWORK   = Network.Testnet;
-const ENDPOINTS = getNetworkEndpoints(NETWORK);
-const CHAIN_ID  = "injective-888";
+let _cachedSecret: string | null = null;
+let _cachedKeypair: Keypair | null = null;
 
-export const AGENT_FEE = {
-  amount: "3000000000000000",
-  gas:    "600000",
-};
-
-let _cachedPrivKey: PrivateKey | null = null;
-
-function getAgentPrivateKey(): PrivateKey {
-  if (_cachedPrivKey) return _cachedPrivKey;
-
-  const mnemonic = process.env.AGENT_MNEMONIC;
-  if (!mnemonic) {
+function getOperatorKeypair(): Keypair {
+  if (typeof window !== "undefined") {
     throw new AppError({
       code: "AGENT_WALLET_MISSING",
-      userMessage: "Agent wallet not configured.",
+      userMessage: "Operator wallet can only be accessed on the server.",
       retryable: false,
     });
   }
 
-  _cachedPrivKey = PrivateKey.fromMnemonic(mnemonic);
-  return _cachedPrivKey;
-}
+  const secret = process.env.STELLAR_OPERATOR_SECRET?.trim();
+  if (!secret) {
+    throw new AppError({
+      code: "AGENT_WALLET_MISSING",
+      userMessage: "Stellar operator key is not configured.",
+      retryable: false,
+    });
+  }
 
-/** Returns the inj1… address of the agent wallet */
-export function getAgentAddress(): string {
-  return getAgentPrivateKey().toBech32();
-}
-
-/**
- * Sign and broadcast a CosmWasm execute message from the agent wallet.
- * Includes SHA-256 hash of reasoning in the memo for on-chain transparency.
- *
- * @param msg       Pre-built MsgExecuteContractCompat
- * @param reasoning The agent's reasoning text (hashed into memo)
- * @returns         On-chain tx hash
- */
-export async function agentBroadcast(
-  msg: MsgExecuteContractCompat,
-  reasoning: string,
-): Promise<string> {
-  const privKey      = getAgentPrivateKey();
-  const injAddress   = privKey.toBech32();
-  const pubKeyBase64 = Buffer.from(privKey.toPublicKey().toPubKeyBytes()).toString("base64");
-
-  // SHA-256 of the reasoning — included in memo for transparency
-  const reasoningHash = crypto
-    .createHash("sha256")
-    .update(reasoning)
-    .digest("hex")
-    .slice(0, 16); // first 16 hex chars to keep memo short
-
-  const memo = `questa-agent:${reasoningHash}`;
+  if (_cachedKeypair && _cachedSecret === secret) {
+    return _cachedKeypair;
+  }
 
   try {
-    // Fetch account state
-    const authApi    = new ChainRestAuthApi(ENDPOINTS.rest);
-    const accountRes = await authApi.fetchAccount(injAddress);
-    const baseAcct   = accountRes.account.base_account;
-    const sequence      = parseInt(baseAcct.sequence,      10);
-    const accountNumber = parseInt(baseAcct.account_number, 10);
-
-    // Build tx — createTransaction returns the full SignDoc bytes to sign over
-    // (signing only bodyBytes produces an invalid signature).
-    const { signBytes, txRaw } = createTransaction({
-      message: msg,
-      memo,
-      fee: {
-        amount: [{ denom: "inj", amount: AGENT_FEE.amount }],
-        gas:    AGENT_FEE.gas,
-      },
-      pubKey:        pubKeyBase64,
-      sequence,
-      accountNumber,
-      chainId:       CHAIN_ID,
+    const kp = Keypair.fromSecret(secret);
+    _cachedSecret = secret;
+    _cachedKeypair = kp;
+    return kp;
+  } catch {
+    throw new AppError({
+      code: "AGENT_WALLET_MISSING",
+      userMessage: "Stellar operator secret key is invalid.",
+      retryable: false,
     });
-
-    // Sign with agent private key over the full sign bytes
-    const sig = await privKey.sign(Buffer.from(signBytes));
-    txRaw.signatures = [sig];
-
-    // Broadcast over REST (sync mode). This is the path proven to work from the
-    // server (the deploy script + curl both use REST; there's no browser CORS
-    // here). gRPC-web's broadcastBlock is rejected by the node ("unsupported
-    // return type") since block mode was removed in newer Cosmos SDK.
-    const txApi = new TxRestApi(ENDPOINTS.rest);
-    const res   = await txApi.broadcast(getTxRawFromTxRawOrDirectSignResponse(txRaw));
-
-    if (res.code !== 0) {
-      throw new AppError({
-        code: "AGENT_TX_FAILED",
-        userMessage: "Agent transaction failed on-chain.",
-        retryable: false,
-        context: { code: res.code, rawLog: res.rawLog, txHash: res.txHash },
-      });
-    }
-
-    log.info("Agent broadcast success", { txHash: res.txHash, memo });
-    return res.txHash;
-  } catch (err) {
-    if (err instanceof AppError) throw err;
-    // Surface the FULL chain detail (sdk-ts stashes the rawLog in originalMessage)
-    // instead of a generic BROADCAST_FAILED, so the real ContractError is visible.
-    const e = err as { message?: string; originalMessage?: string; context?: unknown };
-    const detail = [e?.message, e?.originalMessage].filter(Boolean).join(" | ") || String(err);
-    log.error("Agent broadcast threw", err, { agentAddress: injAddress, detail, context: e?.context });
-    throw parseChainError(err, { agentAddress: injAddress, detail });
   }
 }
 
-/** SHA-256 hex of a string (for on-chain memo) */
+/** Returns the Stellar G… public key of the server-side operator wallet. */
+export function getOperatorAddress(): string {
+  return getOperatorKeypair().publicKey();
+}
+
+/** SHA-256 hex digest (32 bytes = 64 lowercase hex chars) for on-chain reasoning_hash. */
 export function hashReasoning(reasoning: string): string {
-  return crypto.createHash("sha256").update(reasoning).digest("hex");
+  return crypto.createHash("sha256").update(reasoning, "utf8").digest("hex");
+}
+
+export interface OperatorDistributeParams {
+  campaignId: number;
+  recipients: { recipient: string; amountStroops: bigint }[];
+  reasoningHashHex: string;
+}
+
+/**
+ * Build, simulate, sign, submit, and confirm `distribute_payouts` on the
+ * deployed `questa_vault` Soroban contract using the operator keypair.
+ */
+export async function operatorDistributePayouts(
+  params: OperatorDistributeParams,
+): Promise<string> {
+  const keypair = getOperatorKeypair();
+  const operatorAddress = keypair.publicKey();
+
+  const cleanHash = params.reasoningHashHex.trim().replace(/^0x/i, "");
+  if (!/^[0-9a-fA-F]{64}$/.test(cleanHash)) {
+    throw new AppError({
+      code: "AGENT_TX_FAILED",
+      userMessage: "Invalid reasoning hash (expected 32-byte hex string).",
+      retryable: false,
+    });
+  }
+
+  for (const r of params.recipients) {
+    if (!StrKey.isValidEd25519PublicKey(r.recipient)) {
+      throw new AppError({
+        code: "AGENT_TX_FAILED",
+        userMessage: `Invalid recipient Stellar address: ${r.recipient}`,
+        retryable: false,
+      });
+    }
+    if (r.amountStroops <= BigInt(0)) {
+      throw new AppError({
+        code: "AGENT_TX_FAILED",
+        userMessage: "Payout amount must be greater than zero.",
+        retryable: false,
+      });
+    }
+  }
+
+  try {
+    const server = getSorobanServer();
+    const account = await server.getAccount(operatorAddress);
+    const contract = new Contract(getVaultContractId());
+
+    const recipientsScVal = xdr.ScVal.scvVec(
+      params.recipients.map((r) =>
+        xdr.ScVal.scvVec([
+          Address.fromString(r.recipient).toScVal(),
+          nativeToScVal(r.amountStroops, { type: "i128" }),
+        ]),
+      ),
+    );
+    const reasoningHashScVal = xdr.ScVal.scvBytes(Buffer.from(cleanHash, "hex"));
+
+    const tx = new TransactionBuilder(account, {
+      fee: BASE_FEE,
+      networkPassphrase: getNetworkPassphrase(),
+    })
+      .addOperation(
+        contract.call(
+          "distribute_payouts",
+          Address.fromString(operatorAddress).toScVal(),
+          nativeToScVal(BigInt(params.campaignId), { type: "u64" }),
+          recipientsScVal,
+          reasoningHashScVal,
+        ),
+      )
+      .setTimeout(300)
+      .build();
+
+    const sim = await server.simulateTransaction(tx);
+    if (rpc.Api.isSimulationError(sim)) {
+      throw parseStellarError(new Error(sim.error), {
+        action: "operatorDistributePayouts",
+        campaignId: params.campaignId,
+      });
+    }
+
+    const assembled = rpc.assembleTransaction(tx, sim).build();
+    assembled.sign(keypair);
+
+    const sendRes = await server.sendTransaction(assembled);
+    if (sendRes.status === "ERROR") {
+      const errDetail = sendRes.errorResult
+        ? sendRes.errorResult.toXDR("base64")
+        : "Soroban sendTransaction returned ERROR";
+      throw new AppError({
+        code: "AGENT_TX_FAILED",
+        userMessage: "Operator payout transaction was rejected by Soroban RPC.",
+        retryable: false,
+        context: {
+          campaignId: params.campaignId,
+          hash: sendRes.hash,
+          detail: errDetail,
+        },
+      });
+    }
+
+    if (sendRes.status === "TRY_AGAIN_LATER") {
+      throw new AppError({
+        code: "BROADCAST_FAILED",
+        userMessage: "Soroban RPC is busy — please retry distribution shortly.",
+        retryable: true,
+        context: { campaignId: params.campaignId, hash: sendRes.hash },
+      });
+    }
+
+    const polled = await pollStellarTx(sendRes.hash);
+    log.info("Operator distribute_payouts confirmed", {
+      campaignId: params.campaignId,
+      txHash: polled.hash,
+      recipientsCount: params.recipients.length,
+      ledger: polled.ledger,
+    });
+
+    return polled.hash;
+  } catch (err) {
+    if (err instanceof AppError) throw err;
+    log.error("Operator distribute_payouts threw", err, {
+      campaignId: params.campaignId,
+      operatorAddress,
+    });
+    throw parseStellarError(err, {
+      action: "operatorDistributePayouts",
+      campaignId: params.campaignId,
+    });
+  }
 }
