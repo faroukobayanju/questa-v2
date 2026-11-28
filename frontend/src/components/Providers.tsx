@@ -262,7 +262,7 @@ export function Providers({ children }: { children: React.ReactNode }) {
     <PrivyProvider
       appId={PRIVY_APP_ID}
       config={{
-        loginMethods: ["email", "google", "twitter"],
+        // Omit loginMethods so Privy renders only the methods enabled in the Privy Dashboard.
         appearance: {
           theme: "dark",
           accentColor: "#B9752B",

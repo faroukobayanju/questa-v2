@@ -373,7 +373,7 @@ function PillBadge({
   const C = useC();
   return (
     <span
-      className="text-[11px] px-2 py-0.5 rounded-full font-semibold"
+      className="text-[13px] px-2 py-0.5 rounded-full font-semibold"
       style={
         variant === "green"
           ? {
@@ -578,7 +578,7 @@ function BasicInfoStep({
       <Field
         label="Campaign Title"
         required
-        helper="Keep it clear and action-oriented — shown on quests, QR studio, and Stellar escrow."
+        helper="Shown on quests, QR studio, and Stellar escrow."
         charCount={form.title.length}
         max={120}
       >
@@ -587,12 +587,12 @@ function BasicInfoStep({
           style={inpStyle}
           placeholder={
             form.category === "hackathon"
-              ? "e.g. Stellar Soroban Mini-Hackathon: Build a Payment Tool"
+              ? "Enter hackathon title"
               : form.category === "irl"
-                ? "e.g. Stellar Builders Meetup Lagos — Live Check-In Bounty"
+                ? "Enter event bounty title"
                 : form.category === "contest"
-                  ? "e.g. Design the Next Questa Mascot & Brand Thread"
-                  : "e.g. Share Your Stellar Soroban Build Experience"
+                  ? "Enter contest title"
+                  : "Enter campaign title"
           }
           maxLength={120}
           value={form.title}
@@ -611,7 +611,7 @@ function BasicInfoStep({
           className={inp}
           style={{ ...inpStyle, resize: "none" }}
           rows={5}
-          placeholder="Describe the goal, deliverable requirements, and why participants should join…"
+          placeholder="Describe what participants need to do"
           maxLength={1000}
           value={form.description}
           onChange={(e) => set("description", e.target.value)}
@@ -628,7 +628,7 @@ function BasicInfoStep({
         <input
           className={inp}
           style={inpStyle}
-          placeholder="e.g. Web3Nova, Stellar Community Fund, Acme Protocol"
+          placeholder="Organization name"
           maxLength={100}
           value={form.org}
           onChange={(e) => set("org", e.target.value)}
@@ -763,7 +763,7 @@ function AdaptiveSetupStep({
               <input
                 className={inp}
                 style={inpStyle}
-                placeholder="https://x.com/account/status/1234567890"
+                placeholder="https://x.com/username/status/..."
                 value={form.targetTweetUrl}
                 onChange={(e) => set("targetTweetUrl", e.target.value)}
               />
@@ -785,7 +785,7 @@ function AdaptiveSetupStep({
                 <input
                   className={inp}
                   style={{ ...inpStyle, paddingLeft: "2rem" }}
-                  placeholder="StellarOrg"
+                  placeholder="username"
                   value={form.followHandle}
                   onChange={(e) => set("followHandle", e.target.value)}
                 />
@@ -809,7 +809,7 @@ function AdaptiveSetupStep({
                   <input
                     className={inp}
                     style={{ ...inpStyle, paddingLeft: "2rem" }}
-                    placeholder="Stellar, Soroban, Questa"
+                    placeholder="hashtag1, hashtag2"
                     value={form.requiredHashtags}
                     onChange={(e) => set("requiredHashtags", e.target.value)}
                   />
@@ -828,7 +828,7 @@ function AdaptiveSetupStep({
                   <input
                     className={inp}
                     style={{ ...inpStyle, paddingLeft: "2rem" }}
-                    placeholder="BuildOnStellar, Web3Nova"
+                    placeholder="account1, account2"
                     value={form.tagAccounts}
                     onChange={(e) => set("tagAccounts", e.target.value)}
                   />
@@ -872,7 +872,7 @@ function AdaptiveSetupStep({
                   <input
                     className={inp + " flex-1"}
                     style={inpStyle}
-                    placeholder="Criterion name (e.g. Technical Depth)"
+                    placeholder="Criterion name"
                     value={item.name}
                     onChange={(e) =>
                       updateRubricItem(idx, { name: e.target.value })
@@ -965,7 +965,7 @@ function AdaptiveSetupStep({
             <input
               className={inp}
               style={inpStyle}
-              placeholder="e.g. Web3Nova Hub, Akure — Main Hall"
+              placeholder="Event location"
               value={form.irlLocation}
               onChange={(e) => set("irlLocation", e.target.value)}
             />
@@ -1065,7 +1065,7 @@ function AdaptiveSetupStep({
                     />
                   )}
                 </div>
-                <p className="text-[11px]" style={{ color: C.textMuted }}>
+                <p className="text-[13px]" style={{ color: C.textMuted }}>
                   {cr.desc}
                 </p>
               </button>
@@ -1187,9 +1187,8 @@ function AIKnowledgeStep({
           </h2>
         </div>
         <p className="text-xs leading-relaxed" style={{ color: C.textMuted }}>
-          Persisted directly to your campaign and shared with both the{" "}
-          <strong>AI Verifier Agent</strong> (for accurate judging) and the{" "}
-          <strong>Participant AI Submission Helper</strong> (so entries stay on-brand).
+          Saved with your campaign and shared with the AI Verifier Agent for
+          judging and the Participant AI Submission Helper for guidance.
         </p>
       </div>
 
@@ -1203,13 +1202,7 @@ function AIKnowledgeStep({
           style={{ ...inpStyle, resize: "vertical" }}
           rows={10}
           maxLength={10000}
-          placeholder={
-            "Paste key talking points, docs, hackathon specs, or judging context…\n\n" +
-            "• Product mission & what makes it unique on Stellar\n" +
-            "• Required Soroban contract / SDK features or brand messaging\n" +
-            "• What separates a 90/100 winning submission from a generic entry\n" +
-            "• Common mistakes or off-topic content to reject"
-          }
+          placeholder="Add talking points, docs, technical specs, or judging criteria"
           value={form.knowledgeBase}
           onChange={(e) => set("knowledgeBase", e.target.value)}
         />
@@ -1302,8 +1295,8 @@ function RewardsStep({
           Rewards &amp; Payout Settlement
         </h2>
         <p className="text-xs" style={{ color: C.textMuted }}>
-          100% of your XLM pool goes into the Soroban escrow vault — 0% platform
-          fee and 0 XLM gas via Fee-Bump sponsorship.
+          100% of your XLM pool goes into the Soroban escrow vault, with a 0%
+          platform fee and 0 XLM gas via fee sponsorship.
         </p>
       </div>
 
@@ -1369,7 +1362,7 @@ function RewardsStep({
                 </div>
                 <PillBadge label={opt.badge} variant={sel ? "amber" : "green"} />
                 <p
-                  className="text-[11px] mt-2 leading-snug"
+                  className="text-[13px] mt-2 leading-snug"
                   style={{ color: C.textMuted }}
                 >
                   {opt.desc}
@@ -1409,7 +1402,7 @@ function RewardsStep({
                 <input
                   className={inp + " flex-1"}
                   style={inpStyle}
-                  placeholder="Label (e.g. 1st Place)"
+                  placeholder="Prize tier label"
                   value={tier.label}
                   onChange={(e) => updateTier(idx, { label: e.target.value })}
                 />
@@ -1541,7 +1534,7 @@ function RewardsStep({
             <p className="text-xs mt-0.5" style={{ color: C.textMuted }}>
               {form.autoDistribute
                 ? "AI Agent settles XLM payouts automatically when the campaign ends or fills."
-                : "Manual review mode — inspect AI scores & click Confirm & Distribute Prizes when ready."}
+                : "Manual review mode: inspect AI scores and click Confirm & Distribute Prizes when ready."}
             </p>
           </div>
           <Toggle
@@ -1619,8 +1612,8 @@ function RewardsStep({
                 style={{ color: insufficientBalance ? C.error : C.greenDark }}
               >
                 {insufficientBalance
-                  ? `Balance is ${balanceXlm.toFixed(2)} XLM — you need at least ${(form.rewardAmount + 1).toFixed(0)} XLM (pool + 1 XLM account reserve).`
-                  : `Wallet balance: ${balanceXlm.toFixed(2)} XLM — ready to fund escrow.`}
+                  ? `Balance is ${balanceXlm.toFixed(2)} XLM. You need at least ${(form.rewardAmount + 1).toFixed(0)} XLM (pool + 1 XLM account reserve).`
+                  : `Wallet balance: ${balanceXlm.toFixed(2)} XLM. Ready to fund escrow.`}
               </p>
             </div>
             {insufficientBalance && (
@@ -1708,12 +1701,12 @@ function CopilotPanel({ onApply }: { onApply: (config: ComposeOutput) => void })
           <p className="text-xs font-bold" style={{ color: C.text }}>
             Campaign Copilot
           </p>
-          <p className="text-[10px]" style={{ color: C.textMuted }}>
-            Describe → auto-fill all v2 fields
+          <p className="text-[12px]" style={{ color: C.textMuted }}>
+            Describe your campaign to auto-fill fields
           </p>
         </div>
         <div
-          className="ml-auto text-[10px] px-1.5 py-0.5 rounded font-semibold"
+          className="ml-auto text-[12px] px-1.5 py-0.5 rounded font-semibold"
           style={{
             background: C.amberBg,
             color: C.amber,
@@ -1734,7 +1727,7 @@ function CopilotPanel({ onApply }: { onApply: (config: ComposeOutput) => void })
               run();
             }
           }}
-          placeholder="e.g. '48-hour Stellar Soroban hackathon with 500 XLM split across top 3 builders, judged on technical depth and UX'"
+          placeholder="Describe your campaign goal, duration, reward pool, and judging rules"
           rows={3}
           className="w-full rounded-xl px-3.5 py-2.5 text-xs resize-none focus:outline-none"
           style={{
@@ -1778,7 +1771,7 @@ function CopilotPanel({ onApply }: { onApply: (config: ComposeOutput) => void })
                 {result.title}
               </p>
               <p
-                className="text-[11px] leading-relaxed"
+                className="text-[13px] leading-relaxed"
                 style={{ color: C.textMuted }}
               >
                 {result.description}
@@ -1793,7 +1786,7 @@ function CopilotPanel({ onApply }: { onApply: (config: ComposeOutput) => void })
                 ].map((tag) => (
                   <span
                     key={tag}
-                    className="text-[10px] px-1.5 py-0.5 rounded capitalize"
+                    className="text-[12px] px-1.5 py-0.5 rounded capitalize"
                     style={{ background: C.amberBg, color: C.amber }}
                   >
                     {tag}
@@ -1802,7 +1795,7 @@ function CopilotPanel({ onApply }: { onApply: (config: ComposeOutput) => void })
               </div>
               {result.reasoning && (
                 <p
-                  className="text-[10px] italic"
+                  className="text-[12px] italic"
                   style={{ color: C.textMuted }}
                 >
                   {result.reasoning}
@@ -1823,7 +1816,7 @@ function CopilotPanel({ onApply }: { onApply: (config: ComposeOutput) => void })
                   className="shrink-0 mt-0.5"
                   style={{ color: C.amber }}
                 />
-                <p className="text-[10px]" style={{ color: C.textLight }}>
+                <p className="text-[12px]" style={{ color: C.textLight }}>
                   {result.economic_warning}
                 </p>
               </div>
@@ -1857,7 +1850,7 @@ function CopilotPanel({ onApply }: { onApply: (config: ComposeOutput) => void })
         )}
 
         <p
-          className="text-[10px] text-center"
+          className="text-[12px] text-center"
           style={{ color: C.textMuted }}
         >
           Fills category, rubric, prize tiers, XLM pool, duration &amp; rules.
@@ -1878,7 +1871,7 @@ function CampaignSummary({ form }: { form: CampaignFormState }) {
           day: "numeric",
           year: "numeric",
         })
-      : "—";
+      : "-";
 
   const catLabel =
     CATEGORY_OPTIONS.find((c) => c.key === form.category)?.label ??
@@ -1911,10 +1904,10 @@ function CampaignSummary({ form }: { form: CampaignFormState }) {
         {[
           { label: "Title", value: form.title || "Untitled Campaign" },
           { label: "Category", value: catLabel },
-          { label: "Organization", value: form.org || "—" },
+          { label: "Organization", value: form.org || "-" },
           {
             label: "Ends",
-            value: `${fmt(form.endDate)}, ${form.endTime || "—"}`,
+            value: `${fmt(form.endDate)}, ${form.endTime || "-"}`,
           },
           { label: "Capacity", value: `${form.maxParticipants} spots` },
         ].map((row) => (
@@ -2411,7 +2404,7 @@ function CreateCampaignContent() {
       });
 
       // 4. Query newly created campaign_id from Soroban vault (handles >100 campaigns)
-      setSubmitStatus("Saving v2 metadata & AI configuration…");
+      setSubmitStatus("Saving campaign metadata & AI configuration…");
       let metadataFailedMsg = "";
       try {
         const newCampaignId = await findLatestCreatorCampaignId(stellarAddress);
@@ -2449,7 +2442,7 @@ function CreateCampaignContent() {
       setSubmitted(true);
       if (metadataFailedMsg) {
         toast.warning(
-          "Escrow funded on Stellar, but saving metadata failed — use Retry below.",
+          "Escrow funded on Stellar, but saving metadata failed. Use Retry below.",
           0,
         );
       } else {
@@ -2495,7 +2488,7 @@ function CreateCampaignContent() {
               style={{ color: C.text, letterSpacing: "-0.02em" }}
             >
               {metadataError
-                ? "Escrow Funded — Metadata Sync Needed"
+                ? "Escrow Funded: Metadata Sync Needed"
                 : "Campaign Live on Stellar!"}
             </h2>
             <p className="text-sm" style={{ color: C.textMuted }}>
@@ -2731,7 +2724,7 @@ function CreateCampaignContent() {
                     {s.label}
                   </p>
                   <p
-                    className="text-[10px] text-center hidden lg:block"
+                    className="text-[12px] text-center hidden lg:block"
                     style={{ color: C.textMuted }}
                   >
                     {s.sub}

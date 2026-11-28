@@ -53,12 +53,12 @@ const PLATFORMS = ["Twitter/X", "Hackathon", "Contest", "IRL Event"];
 const TONES     = ["Bullish", "Educational", "Community", "Technical", "Builder"];
 
 const SAMPLE_POST =
-  `Just joined a @StellarOrg quest on Questa — AI-verified submission, zero gas fees, and instant $XLM payout settled on Soroban in 5 seconds. Join the next campaign now.`;
+  `Completed a quest on Questa. AI verified the submission, fee sponsorship covered gas, and the XLM payout settled on Soroban in ~5 seconds.`;
 
 function AIGeneratorPanel({ landing }: { landing?: boolean }) {
   const [platform, setPlatform] = useState("Twitter/X");
   const [tone,     setTone]     = useState("Bullish");
-  const [topic,    setTopic]    = useState(landing ? "Stellar Questa campaign" : "");
+  const [topic,    setTopic]    = useState(landing ? "Campaign announcement" : "");
   const [generated, setGenerated] = useState(landing ? SAMPLE_POST : "");
   const [score,     setScore]     = useState<number | null>(landing ? 94 : null);
   const [loading,   setLoading]   = useState(false);
@@ -231,11 +231,11 @@ function AnalyticsPanel({ stats }: { stats: OnchainStats | null }) {
       {stats && (
         <div className="grid grid-cols-2 gap-2">
           <div className="rounded-lg p-2.5" style={{ background: "#0D0D0D" }}>
-            <p className="text-[10px] text-slate-600">Total Campaigns</p>
+            <p className="text-[12px] text-slate-600">Total Campaigns</p>
             <p className="text-sm font-bold text-white">{stats.totalCampaigns}</p>
           </div>
           <div className="rounded-lg p-2.5" style={{ background: "#0D0D0D" }}>
-            <p className="text-[10px] text-slate-600">XLM Distributed</p>
+            <p className="text-[12px] text-slate-600">XLM Distributed</p>
             <p className="text-sm font-bold text-white">{stats.totalDistributed.toFixed(2)}</p>
           </div>
         </div>
@@ -249,16 +249,16 @@ function RewardContractsPanel({ stats }: { stats: OnchainStats | null }) {
   const fmt = (n: number) => (n >= 1000 ? `${(n / 1000).toFixed(1)}k` : n.toFixed(n % 1 === 0 ? 0 : 2));
 
   const metrics = [
-    { label: "Active pool",     value: stats ? `${fmt(stats.activePool)} XLM`       : "—", color: "#D97706" },
-    { label: "XLM distributed", value: stats ? `${fmt(stats.totalDistributed)} XLM` : "—", color: "#4ADE80" },
-    { label: "Campaigns",       value: stats ? `${stats.totalCampaigns}`            : "—", color: "#F5F0E8" },
-    { label: "Winners paid",    value: stats ? `${stats.totalWinnersPaid}`          : "—", color: "#F5F0E8" },
+    { label: "Active pool",     value: stats ? `${fmt(stats.activePool)} XLM`       : "-", color: "#D97706" },
+    { label: "XLM distributed", value: stats ? `${fmt(stats.totalDistributed)} XLM` : "-", color: "#4ADE80" },
+    { label: "Campaigns",       value: stats ? `${stats.totalCampaigns}`            : "-", color: "#F5F0E8" },
+    { label: "Winners paid",    value: stats ? `${stats.totalWinnersPaid}`          : "-", color: "#F5F0E8" },
   ];
 
   const flow = [
-    { icon: <Trophy size={12} />, label: "Participant submits", desc: "Sign in via Privy — 0 gas fees",    color: "#60A5FA" },
+    { icon: <Trophy size={12} />, label: "Participant submits", desc: "Sign in via Privy, 0 gas fees",     color: "#60A5FA" },
     { icon: <Bot size={12} />,    label: "AI Verifier scores",  desc: "Rubric-based scoring & anti-sybil", color: "#A78BFA" },
-    { icon: <Zap size={12} />,    label: "Instant settlement",  desc: "XLM paid on Soroban in ~5 seconds", color: "#4ADE80" },
+    { icon: <Zap size={12} />,    label: "On-chain settlement", desc: "XLM paid on Soroban in ~5 seconds", color: "#4ADE80" },
   ];
 
   return (
@@ -269,7 +269,7 @@ function RewardContractsPanel({ stats }: { stats: OnchainStats | null }) {
       <div className="grid grid-cols-2 gap-2">
         {metrics.map((m) => (
           <div key={m.label} className="rounded-lg p-3" style={{ background: "#0D0D0D", border: "1px solid #1E1E1E" }}>
-            <p className="text-[10px] text-slate-500 mb-1">{m.label}</p>
+            <p className="text-[12px] text-slate-500 mb-1">{m.label}</p>
             <p className="text-lg font-bold" style={{ color: m.color }}>{m.value}</p>
           </div>
         ))}
@@ -292,9 +292,9 @@ function RewardContractsPanel({ stats }: { stats: OnchainStats | null }) {
             </div>
             <div className="flex-1">
               <p className="text-xs text-white font-medium">{f.label}</p>
-              <p className="text-[11px] text-slate-600">{f.desc}</p>
+              <p className="text-[13px] text-slate-600">{f.desc}</p>
             </div>
-            <span className="text-[10px] text-slate-700 font-mono">{i + 1}</span>
+            <span className="text-[12px] text-slate-700 font-mono">{i + 1}</span>
           </div>
         ))}
       </div>
@@ -305,7 +305,7 @@ function RewardContractsPanel({ stats }: { stats: OnchainStats | null }) {
         style={{ background: "#4ADE8010", border: "1px solid #4ADE8022", color: "#4ADE80" }}
       >
         <Shield size={13} className="shrink-0" />
-        <span>Soroban smart contract on Stellar — ~5s finality, no manual custody.</span>
+        <span>Soroban smart contract on Stellar. ~5s finality, no manual custody.</span>
       </div>
     </div>
   );
@@ -388,19 +388,19 @@ function AgentsPanel() {
   const agents = [
     {
       name:  "Verifier Agent",
-      desc:  "Scores Hackathons, IRL check-ins, Contests & Social posts — detects spam and sybil wallets automatically",
+      desc:  "Scores hackathons, IRL check-ins, contests, and social posts. Flags spam and sybil wallets.",
       color: "#4ADE80",
       label: "Auto-runs on submit",
     },
     {
       name:  "Campaign Copilot",
-      desc:  "Analyzes live participation trends and surfaces optimization recommendations for campaign creators",
+      desc:  "Tracks participation trends and suggests campaign adjustments for creators.",
       color: "#A78BFA",
       label: "Creator-facing insights",
     },
     {
       name:  "Quest Concierge",
-      desc:  "Guides participants through quest requirements via chat — answers questions and helps them earn XLM",
+      desc:  "Answers participant questions in chat and explains quest requirements.",
       color: "#38BDF8",
       label: "Participant helper",
     },
@@ -423,13 +423,13 @@ function AgentsPanel() {
               <span className="w-2 h-2 rounded-full shrink-0" style={{ background: a.color }} />
               <p className="text-xs text-white font-semibold">{a.name}</p>
               <span
-                className="ml-auto text-[10px] px-1.5 py-0.5 rounded-full"
+                className="ml-auto text-[12px] px-1.5 py-0.5 rounded-full"
                 style={{ background: a.color + "18", color: a.color }}
               >
                 {a.label}
               </span>
             </div>
-            <p className="text-[11px] text-slate-500 leading-snug">{a.desc}</p>
+            <p className="text-[13px] text-slate-500 leading-snug">{a.desc}</p>
           </div>
         ))}
       </div>

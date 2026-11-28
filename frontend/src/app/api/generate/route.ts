@@ -47,9 +47,9 @@ async function generateCampaignCopy(
   tone: string,
   language: string,
 ) {
-  const system = `You are an expert Web3 campaign strategist for QUESTA on the Stellar (Soroban) network. Create crisp, specific campaign copy that avoids generic hype.`;
+  const system = `You write campaign copy for Questa on the Stellar (Soroban) network. Write plain, direct human copy. Do not use em dashes, buzzwords (like "leverage", "unlock", "seamless", "empower", "robust", "cutting-edge", "elevate", "harness", "frictionless", "delve"), "not X, it's Y" contrasts, or hype.`;
 
-  const user = `Create campaign content for a Stellar Web3 reward campaign.
+  const user = `Write campaign copy for a Stellar reward campaign.
 
 Idea / Context: ${topic}
 Category: ${category || "social"}
@@ -57,8 +57,8 @@ Tone: ${tone}
 Output language: ${language}
 
 Requirements:
-- Title: punchy action phrase, max 70 characters
-- Description: 1-2 sentences explaining what participants do, why it matters, and what they earn (120-280 characters)
+- Title: clear, direct action phrase, max 70 characters, no emojis or em dashes
+- Description: 1-2 plain sentences explaining what participants do and what they earn (120-280 characters), no em dashes or buzzwords
 
 Respond with ONLY a JSON object, no markdown:
 {"title":"...","description":"..."}`;
@@ -93,7 +93,7 @@ async function generateSubmissionDraft(opts: {
     opts.category === "hackathon" || opts.category === "contest";
 
   if (isBuildOrContest) {
-    const system = `You are a technical writer helping a Stellar builder craft a concise, compelling ${opts.category} submission pitch. Focus on problem solved, technical architecture/creative approach, and alignment with the judging rubric. Avoid fluff.`;
+    const system = `You help Stellar builders write plain, direct ${opts.category} submission pitches. Focus on the problem solved, the technical or creative approach, and how it fits the judging rubric. Write like a human: no em dashes, no buzzwords (like "leverage", "robust", "seamless", "cutting-edge", "empower", "elevate", "delve"), no "not X, it's Y" phrasing, and no filler.`;
 
     const user = `Write a ${opts.category} submission pitch for: "${opts.campaignTitle}"
 ${opts.campaignDescription ? `Campaign Brief: ${opts.campaignDescription}` : ""}
@@ -102,7 +102,7 @@ ${opts.rubricSummary ? `Judging Rubric:\n${opts.rubricSummary}` : ""}
 Builder's notes / topic: ${opts.topic || "General submission"}
 Tone: ${opts.tone}
 
-Return ONLY the pitch text (3-5 crisp sentences), no markdown fences or preamble.`;
+Return ONLY the pitch text (3-5 plain sentences), no markdown fences, em dashes, or preamble.`;
 
     const res = await getClient().chat.completions.create({
       model: "deepseek-chat",
@@ -120,17 +120,17 @@ Return ONLY the pitch text (3-5 crisp sentences), no markdown fences or preamble
     };
   }
 
-  const system = `You are a Web3 social content writer for the Stellar ecosystem. Write an authentic, engaging post that satisfies campaign requirements naturally without spammy hype or excessive emojis.`;
+  const system = `You write plain, natural social posts for builders and community members on Stellar. Write like a real person: no em dashes, no buzzwords (like "leverage", "unlock", "seamless", "empower", "cutting-edge", "elevate", "harness", "frictionless", "delve", "game changer"), no "not X, it's Y" phrasing, no filler openers, and no extra hashtags beyond the required ones. Avoid decorative emojis.`;
 
-  const user = `Generate a ${opts.platform || "X"} post for the campaign: "${opts.campaignTitle}"
+  const user = `Write a ${opts.platform || "X"} post for the campaign: "${opts.campaignTitle}"
 ${opts.campaignDescription ? `Campaign Brief: ${opts.campaignDescription}` : ""}
 ${opts.knowledgeBase ? `Knowledge Base / Key Facts:\n${opts.knowledgeBase}` : ""}
-${opts.requiredHashtags ? `Required Hashtags (include these): ${opts.requiredHashtags}` : ""}
+${opts.requiredHashtags ? `Required Hashtags (include only these hashtags, do not add extra ones): ${opts.requiredHashtags}` : "Do not add hashtags."}
 User Angle / Topic: ${opts.topic || "Sharing my experience"}
 Tone: ${opts.tone}
 Target audience: builders and community members on Stellar Network
 
-Return ONLY the post content, no explanation.`;
+Return ONLY the post text, with no em dashes, no buzzwords, and no explanation.`;
 
   const res = await getClient().chat.completions.create({
     model: "deepseek-chat",

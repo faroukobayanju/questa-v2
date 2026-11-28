@@ -166,7 +166,7 @@ function CampaignCard({
         <div className="flex-1 min-w-0">
           <div className="flex items-center gap-1.5 mb-1.5 flex-wrap">
             <span
-              className="inline-flex items-center gap-1 text-[10px] px-2 py-0.5 rounded-full font-semibold"
+              className="inline-flex items-center gap-1 text-[12px] px-2 py-0.5 rounded-full font-semibold"
               style={{
                 background: C.amberBg,
                 color: C.amber,
@@ -176,7 +176,7 @@ function CampaignCard({
               {cat.icon} {cat.label}
             </span>
             <span
-              className="text-[10px] px-2 py-0.5 rounded-full font-medium"
+              className="text-[12px] px-2 py-0.5 rounded-full font-medium"
               style={{ background: C.sectionHd, color: C.textMuted }}
             >
               {PAYOUT_LABELS[c.payoutMode]}
@@ -190,7 +190,7 @@ function CampaignCard({
           </p>
           <p className="text-xs truncate" style={{ color: C.textMuted }}>
             {c.orgName ? `${c.orgName} · ` : ""}
-            {c.description || "Stellar Soroban escrowed campaign"}
+            {c.description || "Stellar Soroban campaign"}
           </p>
         </div>
         <StatusBadge status={displayStatus} />
@@ -224,7 +224,7 @@ function CampaignCard({
               style={{ color: C.textMuted }}
             >
               {icon}
-              <span className="text-[10px]">{label}</span>
+              <span className="text-[12px]">{label}</span>
             </div>
             <p className="text-xs font-semibold" style={{ color: C.text }}>
               {val}
@@ -298,7 +298,7 @@ function DraftCard({
           )}
         </div>
         <span
-          className="text-[10px] px-2 py-0.5 rounded-full font-medium shrink-0 capitalize"
+          className="text-[12px] px-2 py-0.5 rounded-full font-medium shrink-0 capitalize"
           style={{
             background: C.amberBg,
             color: C.amber,
@@ -311,7 +311,7 @@ function DraftCard({
 
       <div className="grid grid-cols-2 gap-2">
         <div className="rounded-lg px-3 py-2" style={{ background: C.sectionHd }}>
-          <p className="text-[10px] mb-0.5" style={{ color: C.textMuted }}>
+          <p className="text-[12px] mb-0.5" style={{ color: C.textMuted }}>
             Last step
           </p>
           <p className="text-xs font-semibold" style={{ color: C.text }}>
@@ -319,16 +319,16 @@ function DraftCard({
           </p>
         </div>
         <div className="rounded-lg px-3 py-2" style={{ background: C.sectionHd }}>
-          <p className="text-[10px] mb-0.5" style={{ color: C.textMuted }}>
+          <p className="text-[12px] mb-0.5" style={{ color: C.textMuted }}>
             Escrow Pool
           </p>
           <p className="text-xs font-semibold" style={{ color: C.text }}>
-            {reward ? `${reward} XLM` : "—"}
+            {reward ? `${reward} XLM` : "-"}
           </p>
         </div>
       </div>
 
-      <p className="text-[10px]" style={{ color: C.textMuted }}>
+      <p className="text-[12px]" style={{ color: C.textMuted }}>
         Saved {timeAgo(draft.savedAt / 1000)}
       </p>
 
@@ -527,8 +527,8 @@ function CampaignsInner({ onSignIn }: { onSignIn: () => void }) {
             </h1>
             <p className="text-sm" style={{ color: C.textMuted }}>
               {authenticated
-                ? "Manage your Stellar Soroban campaigns, AI Judge reviews, and Live QR Studios."
-                : "Sign in with Gmail or email to create and manage your Stellar campaigns."}
+                ? "Manage your Stellar campaigns, AI Judge reviews, and Live QR screens."
+                : "Sign in with Google or email to create and manage campaigns."}
             </p>
           </div>
           <Link
@@ -591,8 +591,8 @@ function CampaignsInner({ onSignIn }: { onSignIn: () => void }) {
                     className="text-xs max-w-xs mt-1"
                     style={{ color: C.textMuted }}
                   >
-                    Sign in with Google or email to access your embedded Stellar
-                    account and creator dashboard.
+                    Sign in with Google or email to open your Stellar account
+                    and campaign dashboard.
                   </p>
                 </div>
                 <button
@@ -652,8 +652,8 @@ function CampaignsInner({ onSignIn }: { onSignIn: () => void }) {
                     No campaigns yet
                   </p>
                   <p className="text-xs max-w-xs" style={{ color: C.textMuted }}>
-                    Create your first Social Quest, Hackathon, Contest, or IRL
-                    Event Bounty and fund an XLM escrow pool with 0% fees.
+                    Create a Social Quest, Hackathon, Contest, or IRL Event and
+                    fund an XLM escrow pool with 0% platform fees.
                   </p>
                 </div>
                 <Link

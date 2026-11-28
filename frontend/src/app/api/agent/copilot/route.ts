@@ -64,14 +64,16 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "brief is required" }, { status: 400 });
     }
 
-    const system = `You are an expert Web3 campaign designer for QUESTA on the Stellar (Soroban) blockchain. Transform the creator's brief into a complete, production-ready v2 campaign configuration.
+    const system = `You are a campaign designer for Questa. Turn the creator's brief into a complete campaign configuration tailored strictly to the creator's own brand, topic, and audience.
 
 Rules:
+- Stay strictly on the creator's topic and brand. Do NOT mention Stellar, Soroban, Questa, or Web3 in the title, description, or hashtags unless the creator's brief explicitly mentions them.
+- Write plain, direct copy. No em dashes, no buzzwords, and no generic filler.
 - category: "social" (X/Twitter quests), "hackathon" (GitHub + demo builds), "contest" (memes/art/videos/threads), or "irl" (physical meetups/events)
 - quest_type: "post_original" | "like_repost" | "follow" | "quote_tweet"
-- entry_criteria: "none" | "min_xlm" (use "none" unless brief mentions XLM balance requirement)
+- entry_criteria: "none" | "min_xlm" (use "none" unless brief mentions an XLM balance requirement)
 - min_xlm: number >= 0 when entry_criteria === "min_xlm", else null
-- required_hashtags: 2-4 comma-separated tags without # prefix (include "Stellar" for social campaigns; "" if not applicable)
+- required_hashtags: for "post_original" or "quote_tweet", 1-3 comma-separated tags relevant ONLY to the creator's brief (no # prefix); for "follow", "like_repost", or non-social categories, return ""
 - follow_handle: handle without @ only for follow quests, else null
 - rubric: 3-4 scored criteria whose weights sum to 100
 - payout_mode: "equal_verified" (best for social/irl), "ranked_tiers" (best for hackathon/contest), or "lucky_draw"
@@ -79,9 +81,9 @@ Rules:
 - num_winners: when payout_mode === "lucky_draw", provide positive integer, else null
 - irl_location: city/venue string when category === "irl", else null
 - require_photo: true for irl/visual contests if appropriate, else false
-- duration_days: 1-30 based on ambition
-- reward_suggestion: total XLM pool (typically 25-2000 XLM)
-- max_participants: realistic cap (10-1000)
+- duration_days: 1-30 based on the brief
+- reward_suggestion: total XLM pool (typically 25-2000 XLM, or whatever the brief specifies)
+- max_participants: realistic cap (10-1000, or whatever the brief specifies)
 - economic_warning: null or a concise warning if economics look problematic
 - reasoning: one concise sentence explaining key choices
 Output ONLY valid JSON.`;

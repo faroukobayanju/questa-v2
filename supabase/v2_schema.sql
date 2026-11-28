@@ -101,9 +101,7 @@ CREATE INDEX IF NOT EXISTS agent_actions_status_idx   ON agent_actions (status);
 CREATE INDEX IF NOT EXISTS agent_actions_created_idx  ON agent_actions (created_at DESC);
 
 ALTER TABLE agent_actions ENABLE ROW LEVEL SECURITY;
-
-CREATE POLICY "agent_actions_public_select"
-  ON agent_actions FOR SELECT USING (true);
+-- Intentionally NO public SELECT policy; /api/agent/actions scopes results per authenticated user.
 
 -- ── 4. submissions ───────────────────────────────────────────────────────────
 -- One row per (campaign_id, wallet_address) across Social, Hackathon, Contest, IRL.

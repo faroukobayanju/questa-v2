@@ -5,7 +5,7 @@ import { useTheme } from "@/store/theme";
 const FEATURES = [
   {
     title: "AI Verification",
-    body: "Every submission — Social Quests, Hackathons, Contests, and IRL check-ins — is scored by the Verifier Agent, detecting spam, duplicate proof, and sybil wallets automatically.",
+    body: "The Verifier Agent scores social quests, hackathons, contests, and IRL check-ins against your rubric and flags spam, duplicate proof, and sybil wallets.",
     detail: [
       { label: "Engine",    value: "DeepSeek AI"  },
       { label: "Detection", value: "Sybil + Spam" },
@@ -13,7 +13,7 @@ const FEATURES = [
   },
   {
     title: "Campaign Copilot",
-    body: "Get real-time AI insights on participation trends, rubric performance, and actionable recommendations — directly in your campaign dashboard.",
+    body: "View live participation trends, rubric performance, and suggested adjustments in your campaign dashboard.",
     detail: [
       { label: "Insights",  value: "Live analytics" },
       { label: "Available", value: "Creators only"  },
@@ -21,31 +21,31 @@ const FEATURES = [
   },
   {
     title: "Quest Concierge",
-    body: "Participants get a floating AI chat assistant on every quest page — answers questions, explains requirements, and guides them through submission.",
+    body: "A chat assistant on each quest page answers questions, explains requirements, and helps participants submit.",
     detail: [
       { label: "Interface", value: "Chat (AI)"  },
       { label: "Context",   value: "Per-quest"  },
     ],
   },
   {
-    title: "Instant XLM Rewards",
-    body: "Earn native XLM for verified contributions. Every payout settles transparently on Stellar in ~5 seconds with verifiable on-chain proof.",
+    title: "Fast XLM Payouts",
+    body: "Earn native XLM for verified entries. Payouts settle on Stellar in ~5 seconds with an on-chain transaction record.",
     detail: [
       { label: "Network",  value: "Stellar (~5s)" },
       { label: "Payouts",  value: "Automated XLM" },
     ],
   },
   {
-    title: "Zero-Friction Sign In",
-    body: "Sign in with email, Google, or X via Privy. Your embedded Stellar wallet is provisioned automatically and gas fees are sponsored via Stellar Fee-Bump.",
+    title: "Gasless Sign In",
+    body: "Sign in with email, Google, or X via Privy. Questa creates an embedded Stellar wallet for you and covers gas fees with Stellar Fee-Bump.",
     detail: [
       { label: "Auth",     value: "Privy Embedded" },
       { label: "Gas Fees", value: "0 XLM (Sponsored)" },
     ],
   },
   {
-    title: "Trustless Soroban Escrow",
-    body: "Campaign budgets live in an audited Soroban smart contract on Stellar. No manual custody — payouts are governed transparently by code and verifiable hashes.",
+    title: "Soroban Escrow",
+    body: "Campaign budgets live in a Soroban smart contract on Stellar. No manual custody. Payouts settle directly from the contract using verification hashes.",
     detail: [
       { label: "Architecture", value: "Soroban Vault"  },
       { label: "Distribution", value: "Smart contract" },
@@ -109,7 +109,7 @@ export default function FeaturesSection() {
           Built for Stellar
         </h2>
         <p className="text-base max-w-xl mx-auto" style={{ color: bodyTxt }}>
-          Everything you need to run Hackathons, IRL Events, Contests, and Social Quests with instant XLM payouts.
+          Run hackathons, IRL events, contests, and social quests with ~5s XLM payouts.
         </p>
       </div>
 

@@ -52,7 +52,7 @@ const CATEGORY_META: Record<
   social: { label: "Social Quest", icon: <Zap size={13} /> },
   hackathon: { label: "Hackathon", icon: <Code2 size={13} /> },
   contest: { label: "Creative Contest", icon: <Palette size={13} /> },
-  irl: { label: "IRL Event Bounty", icon: <MapPin size={13} /> },
+  irl: { label: "IRL Event", icon: <MapPin size={13} /> },
 };
 
 function formatCountdown(endsAtSec: number, nowMs: number): string {
@@ -282,7 +282,7 @@ function LiveStudioContent({
             }}
           >
             <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
-            QUESTA v2 LIVE
+            QUESTA LIVE
           </span>
 
           <span
@@ -358,7 +358,7 @@ function LiveStudioContent({
             }}
           >
             <span
-              className="text-[11px] font-bold uppercase tracking-widest flex items-center gap-1.5"
+              className="text-[13px] font-bold uppercase tracking-widest flex items-center gap-1.5"
               style={{ color: "#F0B673" }}
             >
               <Coins size={13} /> Stellar Escrow Pool
@@ -386,7 +386,7 @@ function LiveStudioContent({
             }}
           >
             <span
-              className="text-[11px] font-bold uppercase tracking-widest flex items-center gap-1.5"
+              className="text-[13px] font-bold uppercase tracking-widest flex items-center gap-1.5"
               style={{ color: "#B8A990" }}
             >
               <Clock size={13} />{" "}
@@ -428,10 +428,10 @@ function LiveStudioContent({
               </div>
               <div>
                 <p className="text-base font-bold" style={{ color: "#F5F0E8" }}>
-                  Payout Settled on Stellar Soroban!
+                  Payouts Settled on Stellar Soroban
                 </p>
                 <p className="text-xs" style={{ color: "#D5CABD" }}>
-                  Verified winners have been paid in XLM with 0% platform fee.
+                  Verified winners have been paid in XLM with 0% platform fees.
                 </p>
               </div>
             </div>
@@ -479,7 +479,7 @@ function LiveStudioContent({
               <div className="flex items-center gap-2">
                 <QrCode size={16} style={{ color: "#F0B673" }} />
                 <span className="text-xs font-semibold" style={{ color: "#D5CABD" }}>
-                  Check-In Code Auto-Embedded
+                  Check-In Code Included
                 </span>
               </div>
               <span
@@ -501,13 +501,13 @@ function LiveStudioContent({
               },
               {
                 num: "2",
-                title: "Sign in with Gmail",
-                sub: "Zero seed phrases",
+                title: "Sign in with Google",
+                sub: "No seed phrases needed",
               },
               {
                 num: "3",
-                title: "Earn XLM in 5s",
-                sub: "AI verified on Stellar",
+                title: "Earn XLM in ~5s",
+                sub: "AI-verified on Stellar",
               },
             ].map((s) => (
               <div
@@ -528,7 +528,7 @@ function LiveStudioContent({
                   {s.title}
                 </p>
                 <p
-                  className="text-[11px] mt-0.5"
+                  className="text-[13px] mt-0.5"
                   style={{ color: "#B8A990" }}
                 >
                   {s.sub}
@@ -583,11 +583,11 @@ function LiveStudioContent({
                 <CheckCircle2 size={12} /> {verifiedCount} Verified
               </span>
               <span
-                className="text-[11px] hidden sm:inline-flex items-center gap-1"
+                className="text-[13px] hidden sm:inline-flex items-center gap-1"
                 style={{ color: "#7A6855" }}
               >
                 <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-ping" />
-                Live 5s sync
+                Updates every 5s
               </span>
             </div>
           </div>
@@ -612,8 +612,8 @@ function LiveStudioContent({
                   Waiting for the first submission…
                 </p>
                 <p className="text-sm max-w-sm" style={{ color: "#B8A990" }}>
-                  Scan the QR code on the left to submit proof. Entries appear
-                  here automatically with live AI Judge scores!
+                  Scan the QR code on the left to submit proof. Entries and AI
+                  Judge scores appear here automatically.
                 </p>
               </div>
             ) : (
@@ -715,7 +715,7 @@ function LiveStudioContent({
                               </span>
                             </p>
                             <p
-                              className="text-[10px]"
+                              className="text-[12px]"
                               style={{ color: "#8C7A65" }}
                             >
                               AI Score

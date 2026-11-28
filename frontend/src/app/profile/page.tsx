@@ -315,7 +315,7 @@ function ProfileContent() {
       } else {
         await refreshBalance();
       }
-      toast.success("Testnet XLM funded! Your balance has been updated.");
+      toast.success("Testnet XLM funded. Balance updated.");
     } catch (err) {
       toast.error(toastMessage(err));
     } finally {
@@ -440,7 +440,7 @@ function ProfileContent() {
       setSendDest("");
       setSendAmount("");
       setSendMemo("");
-      toast.success(`Sent ${amt} XLM with 0 gas fees!`);
+      toast.success(`Sent ${amt} XLM with 0 gas fees.`);
       await refreshBalance();
     } catch (err) {
       const msg = toastMessage(err);
@@ -532,12 +532,12 @@ function ProfileContent() {
                 letterSpacing: "-0.02em",
               }}
             >
-              Profile &amp; Stellar Wallet Hub
+              Profile &amp; Wallet
             </h1>
             <p className="text-sm" style={{ color: textMuted }}>
               {authenticated
-                ? "Manage your Questa identity, embedded Stellar wallet, and XLM rewards."
-                : "Sign in with email, Google, or X to access your embedded Stellar wallet."}
+                ? "Manage your Questa profile, Stellar wallet, and XLM rewards."
+                : "Sign in with email, Google, or X to access your Stellar wallet."}
             </p>
           </div>
           {authenticated && (
@@ -577,8 +577,8 @@ function ProfileContent() {
               Sign in to Questa
             </h2>
             <p className="text-sm max-w-md mx-auto mb-6" style={{ color: textMuted }}>
-              We automatically provision an embedded Stellar wallet for your account — no browser
-              extension needed, and all transaction gas is sponsored.
+              Signing in creates a Stellar wallet for your account. No browser extension is
+              needed, and transaction gas fees are sponsored.
             </p>
             <button
               type="button"
@@ -698,7 +698,7 @@ function ProfileContent() {
                     maxLength={60}
                     value={nameInput}
                     onChange={(e) => setNameInput(e.target.value)}
-                    placeholder="e.g. Ada Builder"
+                    placeholder="Your name"
                     className="w-full rounded-lg px-3.5 py-2.5 text-sm focus:outline-none"
                     style={{
                       background: inputBg,
@@ -721,7 +721,7 @@ function ProfileContent() {
                       </>
                     ) : savedProfile ? (
                       <>
-                        <Check size={14} /> Saved!
+                        <Check size={14} /> Saved
                       </>
                     ) : (
                       "Save Profile"
@@ -737,11 +737,11 @@ function ProfileContent() {
                 <div className="flex items-center gap-2">
                   <Wallet size={13} style={{ color: textMuted }} />
                   <p className="text-xs font-bold uppercase tracking-wider" style={{ color: textMuted }}>
-                    Stellar Embedded Wallet
+                    Stellar Wallet
                   </p>
                 </div>
                 <span
-                  className="text-[11px] font-medium px-2.5 py-0.5 rounded-full"
+                  className="text-[13px] font-medium px-2.5 py-0.5 rounded-full"
                   style={{
                     background: "#ADC6A328",
                     color: dark ? "#ADC6A3" : "#3E6137",
@@ -840,7 +840,7 @@ function ProfileContent() {
                         color: stellarAddress ? text : textMuted,
                       }}
                     >
-                      {stellarAddress ?? (activating ? "Provisioning embedded Stellar wallet…" : "Not provisioned yet")}
+                      {stellarAddress ?? (activating ? "Setting up your Stellar wallet…" : "Not set up yet")}
                     </div>
                     {stellarAddress && (
                       <>
@@ -907,7 +907,7 @@ function ProfileContent() {
                       className="px-4 pb-4 pt-1 space-y-3 border-t"
                       style={{ borderColor: border }}
                     >
-                      <p className="text-[11px]" style={{ color: textMuted }}>
+                      <p className="text-[13px]" style={{ color: textMuted }}>
                         Transfer XLM to any Stellar address. Gas fees are sponsored (0 XLM fee),
                         and {BASE_RESERVE_XLM} XLM is kept as the Stellar account base reserve.
                       </p>
@@ -945,7 +945,7 @@ function ProfileContent() {
                                     : "",
                                 )
                               }
-                              className="text-[11px] font-medium hover:underline cursor-pointer"
+                              className="text-[13px] font-medium hover:underline cursor-pointer"
                               style={{ color: "#B9752B" }}
                             >
                               Max: {(Math.floor(maxSendableXlm * 1e2) / 1e2).toFixed(2)} XLM
@@ -957,7 +957,7 @@ function ProfileContent() {
                             min="0"
                             value={sendAmount}
                             onChange={(e) => setSendAmount(e.target.value)}
-                            placeholder="10"
+                            placeholder="0.00"
                             className="w-full rounded-lg px-3 py-2 text-xs font-mono focus:outline-none"
                             style={{
                               background: inputBg,
@@ -976,7 +976,7 @@ function ProfileContent() {
                             maxLength={28}
                             value={sendMemo}
                             onChange={(e) => setSendMemo(e.target.value)}
-                            placeholder="Withdrawal note"
+                            placeholder="Optional memo"
                             className="w-full rounded-lg px-3 py-2 text-xs focus:outline-none"
                             style={{
                               background: inputBg,
@@ -1044,15 +1044,15 @@ function ProfileContent() {
                 <p className="text-xs font-bold uppercase tracking-wider" style={{ color: textMuted }}>
                   Social Link (X / Twitter)
                 </p>
-                <span className="text-[11px]" style={{ color: textMuted }}>
+                <span className="text-[13px]" style={{ color: textMuted }}>
                   Optional
                 </span>
               </div>
 
               <div className="px-6 py-5">
                 <p className="text-xs mb-4 leading-relaxed" style={{ color: textMuted }}>
-                  Linking X is <strong style={{ color: text }}>only required for Social Quests</strong>.
-                  Hackathons, Contests, and IRL Events work without linking X.
+                  Linking X is only required for Social Quests. Hackathons, Contests, and IRL
+                  Events work without linking X.
                 </p>
 
                 {activeTwitter ? (
@@ -1184,7 +1184,7 @@ function ProfileContent() {
                             </Link>
                             {r.onChainVerified && (
                               <span
-                                className="inline-flex items-center gap-1 text-[10px] px-1.5 py-0.5 rounded-full shrink-0"
+                                className="inline-flex items-center gap-1 text-[12px] px-1.5 py-0.5 rounded-full shrink-0"
                                 style={{
                                   background: "#4ADE801A",
                                   color: dark ? "#4ADE80" : "#166534",
@@ -1195,7 +1195,7 @@ function ProfileContent() {
                               </span>
                             )}
                           </div>
-                          <div className="flex items-center gap-2 mt-0.5 text-[11px]" style={{ color: textMuted }}>
+                          <div className="flex items-center gap-2 mt-0.5 text-[13px]" style={{ color: textMuted }}>
                             <span className="capitalize">{r.category}</span>
                             <span>·</span>
                             <span>Quest #{r.campaignId}</span>
@@ -1246,7 +1246,7 @@ function ProfileUnconfiguredFallback() {
       <AppNav />
       <div className="max-w-2xl mx-auto px-4 py-16 text-center">
         <h1 className="text-2xl font-semibold mb-2" style={{ color: text }}>
-          Profile &amp; Stellar Wallet Hub
+          Profile &amp; Wallet
         </h1>
         <p className="text-sm" style={{ color: textMuted }}>
           Configure <code>NEXT_PUBLIC_PRIVY_APP_ID</code> to enable Privy sign-in and your

@@ -1,5 +1,17 @@
 @import "tailwindcss";
 
+@theme {
+  --text-xs: 0.84rem;
+  --text-sm: 0.96rem;
+  --text-base: 1.08rem;
+  --text-lg: 1.22rem;
+  --text-xl: 1.35rem;
+  --text-2xl: 1.625rem;
+  --text-3xl: 2rem;
+  --text-4xl: 2.4rem;
+  --text-5xl: 3.2rem;
+}
+
 :root {
   --font-outfit: "Outfit", "Helvetica Neue", system-ui, sans-serif;
 }
@@ -11,6 +23,7 @@
 body {
   background: #F5F0E8;
   color: #1A0D00;
+  font-size: 1.0625rem;
 }
 
 /* ─── Animation keyframes ──────────────────────────────────────────────────── */

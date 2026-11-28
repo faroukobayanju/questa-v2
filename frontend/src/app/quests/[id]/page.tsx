@@ -180,7 +180,7 @@ function StepDot({
   return (
     <div className="flex items-center gap-1.5">
       <div
-        className="w-6 h-6 rounded-full flex items-center justify-center text-[11px] font-bold shrink-0 transition-all"
+        className="w-6 h-6 rounded-full flex items-center justify-center text-[13px] font-bold shrink-0 transition-all"
         style={{
           background: done
             ? "#ADC6A32A"
@@ -265,8 +265,10 @@ function QuestDetailInner({
   // Linking X state
   const [linkingX, setLinkingX] = useState(false);
 
-  // Social Quest 3-step state
+  // Social Quest state
   const [socialStep, setSocialStep] = useState<1 | 2 | 3>(1);
+  const [didSocialAction, setDidSocialAction] = useState(false);
+  const [socialConfirmed, setSocialConfirmed] = useState(false);
   const [generatedPost, setGeneratedPost] = useState("");
   const [generating, setGenerating] = useState(false);
   const [copiedPost, setCopiedPost] = useState(false);
@@ -478,11 +480,16 @@ function QuestDetailInner({
     try {
       await privyActions.linkTwitter();
       await refreshProfile(privyActions.getAccessToken);
-      toast.success("X account linked!");
+      toast.success("X account linked.");
     } catch (err) {
-      toast.error(
-        err instanceof Error ? err.message : "Could not link X account.",
-      );
+      const msg = err instanceof Error ? err.message : "Could not link X account.";
+      if (/not allowed/i.test(msg)) {
+        toast.error(
+          "X login is disabled in your Privy app settings. Enable Twitter/X under Privy Dashboard -> Authentication -> Socials.",
+        );
+      } else {
+        toast.error(msg);
+      }
     } finally {
       setLinkingX(false);
     }
@@ -537,7 +544,7 @@ function QuestDetailInner({
         ? ` ${campaignRow.required_hashtags}`
         : " #Stellar #Soroban";
       setGeneratedPost(
-        `Joining "${title}" on QUESTA — verified by AI and rewarded in XLM on Stellar.${tags}`,
+        `Joining "${title}" on Questa. Verified by AI and rewarded in XLM on Stellar.${tags}`,
       );
     } finally {
       setGenerating(false);
@@ -552,7 +559,7 @@ function QuestDetailInner({
   };
 
   const handleOpenXIntent = () => {
-    const fallbackText = `Joining "${title}" on QUESTA! #Stellar`;
+    const fallbackText = `Joining "${title}" on Questa! #Stellar`;
     const encoded = encodeURIComponent(generatedPost || fallbackText);
     let url = `https://twitter.com/intent/tweet?text=${encoded}`;
     if (
@@ -658,15 +665,28 @@ function QuestDetailInner({
     setSubmitError("");
 
     // Category-specific validation before requesting token
+    const socialQuestType = campaignRow?.quest_type ?? "post_original";
     let socialPreview = verifiedTweet;
     if (category === "social") {
-      if (!postUrl.trim()) {
-        setSubmitError("Paste your X post URL before submitting.");
-        return;
-      }
-      if (!socialPreview || socialPreview.url !== postUrl.trim()) {
-        socialPreview = await handleVerifyTweet();
-        if (!socialPreview) return;
+      if (socialQuestType === "follow") {
+        if (!socialConfirmed) {
+          setSubmitError("Confirm that you followed the account on X first.");
+          return;
+        }
+      } else if (socialQuestType === "like_repost") {
+        if (!socialConfirmed) {
+          setSubmitError("Confirm that you liked and reposted the post on X first.");
+          return;
+        }
+      } else {
+        if (!postUrl.trim()) {
+          setSubmitError("Paste your X post URL before submitting.");
+          return;
+        }
+        if (!socialPreview || socialPreview.url !== postUrl.trim()) {
+          socialPreview = await handleVerifyTweet();
+          if (!socialPreview) return;
+        }
       }
     } else if (category === "hackathon") {
       if (!projectTitle.trim()) {
@@ -737,9 +757,21 @@ function QuestDetailInner({
         const payload: Record<string, unknown> = { campaign_id: campaignId };
 
         if (category === "social") {
-          payload.post_url = postUrl.trim();
-          payload.post_text =
-            socialPreview?.text || generatedPost.trim() || null;
+          if (socialQuestType === "follow") {
+            const handle = (campaignRow?.follow_handle ?? "").replace(/^@/, "");
+            payload.post_url = handle ? `https://x.com/${handle}` : null;
+            payload.post_text = handle
+              ? `Followed @${handle} on X`
+              : "Completed follow task on X";
+          } else if (socialQuestType === "like_repost") {
+            payload.post_url =
+              postUrl.trim() || campaignRow?.target_tweet_url || null;
+            payload.post_text = "Liked and reposted the target post on X";
+          } else {
+            payload.post_url = postUrl.trim();
+            payload.post_text =
+              socialPreview?.text || generatedPost.trim() || null;
+          }
         } else if (category === "hackathon") {
           payload.repo_url = repoUrl.trim();
           payload.demo_url = demoUrl.trim() || null;
@@ -873,13 +905,13 @@ function QuestDetailInner({
             >
               <div className="flex items-center gap-1.5 mb-3 flex-wrap">
                 <span
-                  className="text-[11px] px-2.5 py-0.5 rounded-full font-semibold inline-flex items-center gap-1"
+                  className="text-[13px] px-2.5 py-0.5 rounded-full font-semibold inline-flex items-center gap-1"
                   style={{ background: catMeta.bg, color: catMeta.color }}
                 >
                   <CatIcon size={11} /> {catMeta.label}
                 </span>
                 <span
-                  className="text-[10px] px-2 py-0.5 rounded-full font-medium inline-flex items-center gap-1"
+                  className="text-[12px] px-2 py-0.5 rounded-full font-medium inline-flex items-center gap-1"
                   style={{
                     background: card2,
                     color: textDim,
@@ -889,7 +921,7 @@ function QuestDetailInner({
                   <PayoutIcon size={10} /> {payoutMeta.label}
                 </span>
                 <span
-                  className="text-[10px] px-2 py-0.5 rounded-full font-semibold"
+                  className="text-[12px] px-2 py-0.5 rounded-full font-semibold"
                   style={{
                     background: isEnded ? "#6B728020" : "#ADC6A328",
                     color: isEnded ? textDim : "#5A8A52",
@@ -903,7 +935,7 @@ function QuestDetailInner({
                 </span>
                 {!isEnded && endsAt > 0 && (
                   <span
-                    className="ml-auto text-[11px] flex items-center gap-1"
+                    className="ml-auto text-[13px] flex items-center gap-1"
                     style={{ color: textDim }}
                   >
                     <Clock size={11} /> {formatCountdown(endsAt)}
@@ -913,7 +945,7 @@ function QuestDetailInner({
 
               {campaignRow?.org_name && (
                 <p
-                  className="text-[10px] font-semibold uppercase tracking-wider mb-1"
+                  className="text-[12px] font-semibold uppercase tracking-wider mb-1"
                   style={{ color: "#B9752B" }}
                 >
                   {campaignRow.org_name}
@@ -982,7 +1014,7 @@ function QuestDetailInner({
                     >
                       {s.val}
                     </p>
-                    <p className="text-[9px]" style={{ color: textDim }}>
+                    <p className="text-[13px]" style={{ color: textDim }}>
                       {s.label}
                     </p>
                   </div>
@@ -1002,7 +1034,7 @@ function QuestDetailInner({
                 <div className="flex items-center gap-2 mb-1.5">
                   <MapPin size={14} style={{ color: "#5A8A52" }} />
                   <p
-                    className="text-[11px] font-bold uppercase tracking-wider"
+                    className="text-[13px] font-bold uppercase tracking-wider"
                     style={{ color: "#5A8A52" }}
                   >
                     Event Venue
@@ -1013,7 +1045,7 @@ function QuestDetailInner({
                     "Check organizer instructions for venue details"}
                 </p>
                 {campaignRow?.require_photo && (
-                  <p className="text-[11px] mt-1.5" style={{ color: textSub }}>
+                  <p className="text-[13px] mt-1.5" style={{ color: textSub }}>
                     Live photo proof at the venue is required for verification.
                   </p>
                 )}
@@ -1038,7 +1070,7 @@ function QuestDetailInner({
                   >
                     <Zap size={11} style={{ color: "#3B82F6" }} />
                     <p
-                      className="text-[10px] font-bold uppercase tracking-wider"
+                      className="text-[12px] font-bold uppercase tracking-wider"
                       style={{ color: textDim }}
                     >
                       Post Requirements
@@ -1088,7 +1120,7 @@ function QuestDetailInner({
                 >
                   <Shield size={11} style={{ color: "#B9752B" }} />
                   <p
-                    className="text-[10px] font-bold uppercase tracking-wider"
+                    className="text-[12px] font-bold uppercase tracking-wider"
                     style={{ color: textDim }}
                   >
                     AI Judging Rubric
@@ -1109,7 +1141,7 @@ function QuestDetailInner({
                           {item.name}
                         </span>
                         <span
-                          className="text-[10px] font-bold px-2 py-0.5 rounded-full"
+                          className="text-[12px] font-bold px-2 py-0.5 rounded-full"
                           style={{
                             background: "#B9752B20",
                             color: "#B9752B",
@@ -1119,7 +1151,7 @@ function QuestDetailInner({
                         </span>
                       </div>
                       <p
-                        className="text-[11px] leading-relaxed"
+                        className="text-[13px] leading-relaxed"
                         style={{ color: textSub }}
                       >
                         {item.description}
@@ -1145,14 +1177,14 @@ function QuestDetailInner({
                 >
                   <Trophy size={11} style={{ color: "#B9752B" }} />
                   <p
-                    className="text-[10px] font-bold uppercase tracking-wider"
+                    className="text-[12px] font-bold uppercase tracking-wider"
                     style={{ color: textDim }}
                   >
                     Prize Structure · {payoutMeta.label}
                   </p>
                 </div>
                 <div className="p-4 space-y-2">
-                  <p className="text-[11px]" style={{ color: textSub }}>
+                  <p className="text-[13px]" style={{ color: textSub }}>
                     {payoutMeta.desc}
                   </p>
                   {prizeTiers.length > 0 && (
@@ -1203,7 +1235,7 @@ function QuestDetailInner({
                 }}
               >
                 <p
-                  className="text-[10px] font-bold uppercase tracking-wider mb-1"
+                  className="text-[12px] font-bold uppercase tracking-wider mb-1"
                   style={{ color: "#B9752B" }}
                 >
                   Entry Requirement
@@ -1240,7 +1272,7 @@ function QuestDetailInner({
                 }}
               >
                 <Shield size={14} />
-                You created this campaign — open Admin Console
+                You created this campaign. Open Admin Console
                 <ArrowRight size={13} className="ml-auto" />
               </Link>
             )}
@@ -1291,7 +1323,7 @@ function QuestDetailInner({
                   </div>
                   {twitter && (
                     <span
-                      className="shrink-0 text-[11px] px-2.5 py-0.5 rounded-full inline-flex items-center gap-1 font-medium"
+                      className="shrink-0 text-[13px] px-2.5 py-0.5 rounded-full inline-flex items-center gap-1 font-medium"
                       style={{ background: "#3B82F618", color: "#3B82F6" }}
                     >
                       <XLogo size={10} /> @{twitter}
@@ -1327,9 +1359,9 @@ function QuestDetailInner({
                       className="text-xs mb-5 max-w-sm mx-auto leading-relaxed"
                       style={{ color: textSub }}
                     >
-                      Sign in with Email, Google, or X. QUESTA creates your
+                      Sign in with Email, Google, or X. Questa creates your
                       Stellar account automatically so you can submit entries
-                      and receive XLM payouts with zero gas hassle.
+                      and receive XLM payouts with zero gas fees.
                     </p>
                     <button
                       type="button"
@@ -1509,7 +1541,7 @@ function QuestDetailInner({
                                         : ""
                                     }`}
                           </h3>
-                          <p className="text-[11px]" style={{ color: textDim }}>
+                          <p className="text-[13px]" style={{ color: textDim }}>
                             Submitted{" "}
                             {new Date(
                               mySubmission.submitted_at,
@@ -1549,7 +1581,7 @@ function QuestDetailInner({
                         <div className="flex items-center gap-1.5 mb-1.5">
                           <Bot size={13} style={{ color: "#B9752B" }} />
                           <p
-                            className="text-[11px] font-bold uppercase tracking-wider"
+                            className="text-[13px] font-bold uppercase tracking-wider"
                             style={{ color: textDim }}
                           >
                             AI Verifier Reasoning
@@ -1569,7 +1601,7 @@ function QuestDetailInner({
                       Object.keys(mySubmission.rubric_scores).length > 0 && (
                         <div className="space-y-1.5">
                           <p
-                            className="text-[11px] font-bold uppercase tracking-wider"
+                            className="text-[13px] font-bold uppercase tracking-wider"
                             style={{ color: textDim }}
                           >
                             Rubric Breakdown
@@ -1613,7 +1645,7 @@ function QuestDetailInner({
                       }}
                     >
                       <p
-                        className="text-[10px] font-bold uppercase tracking-wider"
+                        className="text-[12px] font-bold uppercase tracking-wider"
                         style={{ color: textDim }}
                       >
                         Your Submitted Proof
@@ -1787,7 +1819,7 @@ function QuestDetailInner({
                                 Link your X account to submit a Social Quest
                               </p>
                               <p
-                                className="text-[11px] mt-0.5"
+                                className="text-[13px] mt-0.5"
                                 style={{ color: textSub }}
                               >
                                 Only Social Quests require a linked X handle for
@@ -1841,9 +1873,124 @@ function QuestDetailInner({
                         </div>
                       )}
 
-                      {/* ── CATEGORY A: SOCIAL QUEST (3-Step Flow) ── */}
-                      {category === "social" && (
-                        <div className="space-y-5">
+                      {/* ── CATEGORY A: SOCIAL QUEST ── */}
+                      {category === "social" &&
+                        (campaignRow?.quest_type === "follow" ||
+                        campaignRow?.quest_type === "like_repost" ? (
+                          <div className="space-y-4">
+                            {(() => {
+                              const isFollow =
+                                campaignRow?.quest_type === "follow";
+                              const cleanHandle = (
+                                campaignRow?.follow_handle ?? ""
+                              ).replace(/^@/, "");
+                              const actionUrl = isFollow
+                                ? cleanHandle
+                                  ? `https://x.com/intent/follow?screen_name=${encodeURIComponent(cleanHandle)}`
+                                  : "https://x.com"
+                                : campaignRow?.target_tweet_url ||
+                                  (cleanHandle
+                                    ? `https://x.com/${encodeURIComponent(cleanHandle)}`
+                                    : "https://x.com");
+
+                              return (
+                                <>
+                                  <div
+                                    className="rounded-xl p-4 space-y-3"
+                                    style={{
+                                      background: card2,
+                                      border: `1px solid ${border}`,
+                                    }}
+                                  >
+                                    <div className="flex items-center justify-between gap-3 flex-wrap">
+                                      <div>
+                                        <p
+                                          className="text-xs font-bold"
+                                          style={{ color: text }}
+                                        >
+                                          {isFollow
+                                            ? `1. Follow ${cleanHandle ? `@${cleanHandle}` : "the account"} on X`
+                                            : "1. Like and repost on X"}
+                                        </p>
+                                        <p
+                                          className="text-[13px] mt-0.5"
+                                          style={{ color: textDim }}
+                                        >
+                                          {isFollow
+                                            ? "Open X and follow the account using your linked X profile."
+                                            : "Open the target post on X, like it, and repost it from your linked account."}
+                                        </p>
+                                      </div>
+
+                                      <a
+                                        href={actionUrl}
+                                        target="_blank"
+                                        rel="noopener noreferrer"
+                                        onClick={() => setDidSocialAction(true)}
+                                        className="inline-flex items-center gap-1.5 text-xs px-4 py-2 rounded-xl font-semibold transition-opacity hover:opacity-85 shrink-0"
+                                        style={{
+                                          background: "#180E02",
+                                          color: "#FFF8F0",
+                                        }}
+                                      >
+                                        <XLogo size={12} />
+                                        {isFollow
+                                          ? cleanHandle
+                                            ? `Follow @${cleanHandle}`
+                                            : "Open X"
+                                          : "Open Post on X"}
+                                        <ExternalLink size={11} />
+                                      </a>
+                                    </div>
+                                  </div>
+
+                                  <div
+                                    className="rounded-xl p-4 space-y-3"
+                                    style={{
+                                      background: card2,
+                                      border: `1px solid ${border}`,
+                                    }}
+                                  >
+                                    <p
+                                      className="text-xs font-bold"
+                                      style={{ color: text }}
+                                    >
+                                      2. Confirm completion
+                                    </p>
+                                    <label className="flex items-start gap-2.5 cursor-pointer select-none">
+                                      <input
+                                        type="checkbox"
+                                        checked={socialConfirmed}
+                                        onChange={(e) => {
+                                          setSocialConfirmed(e.target.checked);
+                                          setSubmitError("");
+                                        }}
+                                        className="mt-0.5 accent-[#B9752B]"
+                                      />
+                                      <span
+                                        className="text-xs leading-relaxed"
+                                        style={{ color: textSub }}
+                                      >
+                                        {isFollow
+                                          ? `I followed ${cleanHandle ? `@${cleanHandle}` : "the required account"} on X${twitter ? ` as @${twitter}` : ""}.`
+                                          : `I liked and reposted the target post on X${twitter ? ` as @${twitter}` : ""}.`}
+                                      </span>
+                                    </label>
+                                    {didSocialAction && !socialConfirmed && (
+                                      <p
+                                        className="text-[12px]"
+                                        style={{ color: textDim }}
+                                      >
+                                        Check the box above once you have finished on X, then submit your entry.
+                                      </p>
+                                    )}
+                                  </div>
+                                </>
+                              );
+                            })()}
+                          </div>
+                        ) : (
+                          <div className="space-y-5">
                           <div className="flex items-center justify-between gap-2">
                             <div className="flex items-center gap-1.5">
                               <StepDot n={1} current={socialStep} dark={dark} />
@@ -1851,7 +1998,7 @@ function QuestDetailInner({
                               <StepDot n={3} current={socialStep} dark={dark} />
                             </div>
                             <span
-                              className="text-[11px] font-medium"
+                              className="text-[13px] font-medium"
                               style={{ color: textDim }}
                             >
                               Step {socialStep} of 3
@@ -1875,10 +2022,10 @@ function QuestDetailInner({
                                   1. Draft with AI Post Generator
                                 </p>
                                 <p
-                                  className="text-[11px]"
+                                  className="text-[13px]"
                                   style={{ color: textDim }}
                                 >
-                                  Powered by the campaign&apos;s knowledge base &
+                                  Uses the campaign&apos;s knowledge base and
                                   required hashtags
                                 </p>
                               </div>
@@ -1905,7 +2052,7 @@ function QuestDetailInner({
                               value={generatedPost}
                               onChange={(e) => setGeneratedPost(e.target.value)}
                               rows={4}
-                              placeholder="Click Generate Post or write your own authentic post about this campaign…"
+                              placeholder="Click Generate Post or write your own post"
                               className="w-full rounded-xl p-3 text-xs leading-relaxed focus:outline-none resize-none"
                               style={{
                                 background: card,
@@ -1978,7 +2125,7 @@ function QuestDetailInner({
                                   setVerifyError("");
                                   if (socialStep < 3) setSocialStep(3);
                                 }}
-                                placeholder="https://x.com/yourhandle/status/1234567890"
+                                placeholder="https://x.com/username/status/..."
                                 className="flex-1 rounded-xl px-3 py-2 text-xs focus:outline-none"
                                 style={{
                                   background: card,
@@ -2021,7 +2168,7 @@ function QuestDetailInner({
                                 }}
                               >
                                 <p
-                                  className="text-[11px] font-semibold flex items-center gap-1"
+                                  className="text-[13px] font-semibold flex items-center gap-1"
                                   style={{ color: "#5A8A52" }}
                                 >
                                   <CheckCircle2 size={12} /> Post verified
@@ -2041,7 +2188,7 @@ function QuestDetailInner({
                             )}
                           </div>
                         </div>
-                      )}
+                        ))}
 
                       {/* ── CATEGORY B: HACKATHON / BUILDER CONTEST ── */}
                       {category === "hackathon" && (
@@ -2071,7 +2218,7 @@ function QuestDetailInner({
                                 type="text"
                                 value={projectTitle}
                                 onChange={(e) => setProjectTitle(e.target.value)}
-                                placeholder="e.g. Soroban PayLink"
+                                placeholder="Project name"
                                 className="w-full rounded-xl px-3.5 py-2.5 text-xs focus:outline-none"
                                 style={{
                                   background: card2,
@@ -2098,7 +2245,7 @@ function QuestDetailInner({
                                   type="url"
                                   value={repoUrl}
                                   onChange={(e) => setRepoUrl(e.target.value)}
-                                  placeholder="https://github.com/your-org/your-repo"
+                                  placeholder="https://github.com/username/repo"
                                   className="w-full rounded-xl pl-9 pr-3.5 py-2.5 text-xs focus:outline-none"
                                   style={{
                                     background: card2,
@@ -2126,7 +2273,7 @@ function QuestDetailInner({
                                   type="url"
                                   value={demoUrl}
                                   onChange={(e) => setDemoUrl(e.target.value)}
-                                  placeholder="https://your-demo.vercel.app or Loom/YouTube link"
+                                  placeholder="Demo or video URL"
                                   className="w-full rounded-xl pl-9 pr-3.5 py-2.5 text-xs focus:outline-none"
                                   style={{
                                     background: card2,
@@ -2151,7 +2298,7 @@ function QuestDetailInner({
                                     void handlePolishPitch("hackathon")
                                   }
                                   disabled={polishingPitch}
-                                  className="inline-flex items-center gap-1 text-[11px] font-semibold px-2.5 py-1 rounded-lg transition-opacity hover:opacity-85 disabled:opacity-50 cursor-pointer"
+                                  className="inline-flex items-center gap-1 text-[13px] font-semibold px-2.5 py-1 rounded-lg transition-opacity hover:opacity-85 disabled:opacity-50 cursor-pointer"
                                   style={{
                                     background: "#B9752B1E",
                                     color: "#B9752B",
@@ -2173,7 +2320,7 @@ function QuestDetailInner({
                                 value={pitchText}
                                 onChange={(e) => setPitchText(e.target.value)}
                                 rows={5}
-                                placeholder="Describe the problem you solved, how it uses Stellar / Soroban, and what makes it stand out…"
+                                placeholder="Describe your project"
                                 className="w-full rounded-xl p-3.5 text-xs leading-relaxed focus:outline-none resize-none"
                                 style={{
                                   background: card2,
@@ -2214,7 +2361,7 @@ function QuestDetailInner({
                                 type="url"
                                 value={contestUrl}
                                 onChange={(e) => setContestUrl(e.target.value)}
-                                placeholder="https://figma.com/... or portfolio / video / tweet link"
+                                placeholder="Link to your submission"
                                 className="w-full rounded-xl px-3.5 py-2.5 text-xs focus:outline-none"
                                 style={{
                                   background: card2,
@@ -2303,7 +2450,7 @@ function QuestDetailInner({
                                       browse
                                     </p>
                                     <p
-                                      className="text-[11px]"
+                                      className="text-[13px]"
                                       style={{ color: textDim }}
                                     >
                                       Up to 5 MB · SHA-256 hashed for duplicate
@@ -2336,7 +2483,7 @@ function QuestDetailInner({
                                     void handlePolishPitch("contest")
                                   }
                                   disabled={polishingPitch}
-                                  className="inline-flex items-center gap-1 text-[11px] font-semibold px-2.5 py-1 rounded-lg transition-opacity hover:opacity-85 disabled:opacity-50 cursor-pointer"
+                                  className="inline-flex items-center gap-1 text-[13px] font-semibold px-2.5 py-1 rounded-lg transition-opacity hover:opacity-85 disabled:opacity-50 cursor-pointer"
                                   style={{
                                     background: "#B9752B1E",
                                     color: "#B9752B",
@@ -2358,7 +2505,7 @@ function QuestDetailInner({
                                 value={contestDesc}
                                 onChange={(e) => setContestDesc(e.target.value)}
                                 rows={4}
-                                placeholder="Explain your concept, tools used, and how it fits the theme…"
+                                placeholder="Describe your entry"
                                 className="w-full rounded-xl p-3.5 text-xs leading-relaxed focus:outline-none resize-none"
                                 style={{
                                   background: card2,
@@ -2400,7 +2547,7 @@ function QuestDetailInner({
                                 </label>
                                 {checkinFromUrl && (
                                   <span
-                                    className="text-[10px] font-semibold px-2 py-0.5 rounded-full inline-flex items-center gap-1"
+                                    className="text-[12px] font-semibold px-2 py-0.5 rounded-full inline-flex items-center gap-1"
                                     style={{
                                       background: "#ADC6A32A",
                                       color: "#5A8A52",
@@ -2417,7 +2564,7 @@ function QuestDetailInner({
                                 onChange={(e) =>
                                   setCheckinCode(e.target.value.toUpperCase())
                                 }
-                                placeholder="e.g. STLR2026"
+                                placeholder="Check-in code"
                                 className="w-full rounded-xl px-3.5 py-2.5 text-sm font-mono tracking-widest uppercase focus:outline-none"
                                 style={{
                                   background: card2,
@@ -2518,7 +2665,7 @@ function QuestDetailInner({
                                 value={irlNote}
                                 onChange={(e) => setIrlNote(e.target.value)}
                                 rows={2}
-                                placeholder="e.g. Checked in at Booth B with the Stellar devrel team!"
+                                placeholder="Add a short note"
                                 className="w-full rounded-xl p-3 text-xs leading-relaxed focus:outline-none resize-none"
                                 style={{
                                   background: card2,

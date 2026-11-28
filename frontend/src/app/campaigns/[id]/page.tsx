@@ -121,7 +121,7 @@ const DATE = (unix: number) =>
         day: "numeric",
         year: "numeric",
       })
-    : "—";
+    : "-";
 
 const CATEGORY_META: Record<
   CampaignCategory,
@@ -385,7 +385,7 @@ function CampaignAdminContent({
       ]);
 
       if (!oc && !dbMeta) {
-        setPageError("Campaign not found on Stellar or in Questa database.");
+        setPageError("Campaign not found on Stellar or in Questa.");
         return;
       }
 
@@ -481,7 +481,7 @@ function CampaignAdminContent({
         error?: string;
       };
       if (!res.ok) {
-        throw new Error(json.error || "Verifier Agent failed.");
+        throw new Error(json.error || "AI verification failed.");
       }
       toast.success(
         `AI Judge done: ${json.approved ?? 0} approved, ${json.rejected ?? 0} rejected, ${json.flagged ?? 0} flagged`,
@@ -566,14 +566,14 @@ function CampaignAdminContent({
         throw new Error(
           json.error ||
             json.reason ||
-            "Distribution could not be completed yet.",
+            "Payouts could not be sent yet.",
         );
       }
       if (json.txHash) {
         setDistributeTx(json.txHash);
       }
       setShowDistributeModal(false);
-      toast.success("Prizes settled on Stellar Soroban!");
+      toast.success("Prizes settled on Stellar Soroban.");
       await loadAll();
     } catch (e: unknown) {
       toast.error(toastMessage(e), 0);
@@ -611,7 +611,7 @@ function CampaignAdminContent({
       });
       const json = (await res.json()) as CopilotInsights & { error?: string };
       if (!res.ok || json.error) {
-        throw new Error(json.error || "Insights failed.");
+        throw new Error(json.error || "Could not load insights.");
       }
       setInsights(json);
     } catch (e: unknown) {
@@ -763,8 +763,8 @@ function CampaignAdminContent({
           </h2>
           <p className="text-sm mb-6" style={{ color: C.textMuted }}>
             {authenticated
-              ? "This AI Judge dashboard is only accessible to the creator account that launched this campaign."
-              : "Sign in with the creator account that launched this campaign to manage AI judging and payouts."}
+              ? "Only the creator account that launched this campaign can open this dashboard."
+              : "Sign in with the creator account that launched this campaign to review submissions and send payouts."}
           </p>
           {!authenticated ? (
             <button
@@ -834,7 +834,7 @@ function CampaignAdminContent({
                 color: C.text,
               }}
             >
-              <Radio size={13} style={{ color: C.amber }} /> Launch Live QR
+              <Radio size={13} style={{ color: C.amber }} /> Open Live QR
               Studio
             </Link>
             <button
@@ -853,7 +853,7 @@ function CampaignAdminContent({
               ) : (
                 <Bot size={13} />
               )}
-              {agentRunning ? "Running AI Judge…" : "Run Verifier Agent"}
+              {agentRunning ? "Running AI Judge..." : "Run AI Judge"}
             </button>
             {!isDistributed && !isCancelled && (
               <button
@@ -1028,7 +1028,7 @@ function CampaignAdminContent({
             {
               icon: <Clock size={15} />,
               label: "Ends",
-              val: onChain ? DATE(onChain.ends_at) : "—",
+              val: onChain ? DATE(onChain.ends_at) : "-",
             },
           ].map(({ icon, label, val }) => (
             <div key={label} className="rounded-2xl p-4" style={card2}>
@@ -1196,7 +1196,7 @@ function CampaignAdminContent({
                 className="text-xs font-bold uppercase tracking-wider"
                 style={{ color: C.textMuted }}
               >
-                Copilot Insights (Stellar XLM)
+                Campaign Insights
               </p>
             </div>
             <button
@@ -1306,8 +1306,8 @@ function CampaignAdminContent({
                 style={{ color: "#8B5CF6" }}
               />
               <p className="text-xs" style={{ color: C.textMuted }}>
-                Click Analyze for AI insights on participation velocity,
-                diversity, and XLM pool efficiency.
+                Click Analyze for a summary of participation pace, submission
+                mix, and XLM pool usage.
               </p>
             </div>
           )}
@@ -1456,7 +1456,7 @@ function CampaignAdminContent({
                             {SHORT(sub.wallet_address)}
                           </a>
                           <p
-                            className="text-[10px] mt-0.5"
+                            className="text-[12px] mt-0.5"
                             style={{ color: C.textMuted }}
                           >
                             {new Date(sub.submitted_at).toLocaleString()}
@@ -1501,7 +1501,7 @@ function CampaignAdminContent({
                             )}
                             {sub.pitch_text && (
                               <p
-                                className="text-[11px] line-clamp-2"
+                                className="text-[13px] line-clamp-2"
                                 style={{ color: C.textMuted }}
                               >
                                 {sub.pitch_text}
@@ -1509,7 +1509,7 @@ function CampaignAdminContent({
                             )}
                             {sub.checkin_verified && (
                               <span
-                                className="inline-flex items-center gap-1 text-[10px] px-2 py-0.5 rounded-full font-semibold"
+                                className="inline-flex items-center gap-1 text-[12px] px-2 py-0.5 rounded-full font-semibold"
                                 style={{
                                   background: C.greenBg,
                                   color: C.greenText,
@@ -1572,7 +1572,7 @@ function CampaignAdminContent({
                               {sub.agent_score !== null &&
                                 sub.agent_score !== undefined && (
                                   <span
-                                    className="text-[11px] font-bold px-1.5 py-0.5 rounded"
+                                    className="text-[13px] font-bold px-1.5 py-0.5 rounded"
                                     style={{
                                       background: C.sectionHd,
                                       color: C.text,
@@ -1583,7 +1583,7 @@ function CampaignAdminContent({
                                 )}
                               {sub.creator_override && (
                                 <span
-                                  className="text-[10px] px-1.5 py-0.5 rounded"
+                                  className="text-[12px] px-1.5 py-0.5 rounded"
                                   style={{
                                     background: C.amberBg,
                                     color: C.amber,
@@ -1600,7 +1600,7 @@ function CampaignAdminContent({
                                 {rubricEntries.map(([name, val]) => (
                                   <span
                                     key={name}
-                                    className="text-[10px] px-1.5 py-0.5 rounded"
+                                    className="text-[12px] px-1.5 py-0.5 rounded"
                                     style={{
                                       background: C.sectionHd,
                                       color: C.textMed,
@@ -1619,7 +1619,7 @@ function CampaignAdminContent({
                                 {sub.agent_flags.map((flag) => (
                                   <span
                                     key={flag}
-                                    className="inline-flex items-center gap-0.5 text-[10px] px-1.5 py-0.5 rounded"
+                                    className="inline-flex items-center gap-0.5 text-[12px] px-1.5 py-0.5 rounded"
                                     style={{
                                       background: C.errorBg,
                                       color: C.error,
@@ -1634,7 +1634,7 @@ function CampaignAdminContent({
                             {/* Full reasoning */}
                             {sub.agent_reasoning && (
                               <p
-                                className="text-[11px] leading-snug"
+                                className="text-[13px] leading-snug"
                                 style={{ color: C.textMuted }}
                               >
                                 {sub.agent_reasoning}
@@ -1665,7 +1665,7 @@ function CampaignAdminContent({
                                       sub.override_rank,
                                     )
                                   }
-                                  className="text-[10px] font-semibold px-2 py-1 rounded transition-opacity hover:opacity-80 disabled:opacity-40 cursor-pointer"
+                                  className="text-[12px] font-semibold px-2 py-1 rounded transition-opacity hover:opacity-80 disabled:opacity-40 cursor-pointer"
                                   style={{
                                     background:
                                       sub.creator_override === "approved"
@@ -1685,7 +1685,7 @@ function CampaignAdminContent({
                                   onClick={() =>
                                     handleOverride(sub.id, "rejected", null)
                                   }
-                                  className="text-[10px] font-semibold px-2 py-1 rounded transition-opacity hover:opacity-80 disabled:opacity-40 cursor-pointer"
+                                  className="text-[12px] font-semibold px-2 py-1 rounded transition-opacity hover:opacity-80 disabled:opacity-40 cursor-pointer"
                                   style={{
                                     background:
                                       sub.creator_override === "rejected"
@@ -1716,7 +1716,7 @@ function CampaignAdminContent({
                                       val,
                                     );
                                   }}
-                                  className="text-[11px] rounded px-2 py-1 focus:outline-none"
+                                  className="text-[13px] rounded px-2 py-1 focus:outline-none"
                                   style={{
                                     background: C.sectionHd,
                                     border: `1px solid ${C.border}`,
@@ -1760,7 +1760,7 @@ function CampaignAdminContent({
                               className="text-xs"
                               style={{ color: C.textMuted }}
                             >
-                              —
+                              -
                             </span>
                           )}
                         </td>
@@ -1806,10 +1806,9 @@ function CampaignAdminContent({
 
             <div className="p-5 space-y-4">
               <p className="text-xs leading-relaxed" style={{ color: C.textMuted }}>
-                Review the exact XLM payouts below. Clicking confirm triggers the
-                Soroban <code className="font-mono">distribute_payouts</code>{" "}
-                settlement and sends XLM directly to each winner&apos;s wallet
-                in ~5 seconds.
+                Review the XLM payouts below. Confirming calls the Soroban{" "}
+                <code className="font-mono">distribute_payouts</code> contract
+                and sends XLM to each winner&apos;s wallet in ~5 seconds.
               </p>
 
               <div
@@ -1821,7 +1820,7 @@ function CampaignAdminContent({
                     className="p-4 text-xs text-center"
                     style={{ color: C.error }}
                   >
-                    No verified winners available to distribute.
+                    No verified winners to pay.
                   </p>
                 ) : (
                   previewRows.map((row) => (
@@ -1838,7 +1837,7 @@ function CampaignAdminContent({
                           {row.displayName || SHORT(row.wallet)}
                         </p>
                         <p
-                          className="text-[10px]"
+                          className="text-[12px]"
                           style={{ color: C.textMuted }}
                         >
                           {row.rankLabel}

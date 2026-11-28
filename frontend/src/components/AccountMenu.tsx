@@ -104,7 +104,7 @@ function AccountMenuInner({ variant = "dark" }: AccountMenuProps) {
           />
         ) : (
           <span
-            className="w-6 h-6 rounded-full flex items-center justify-center text-[10px] font-bold shrink-0"
+            className="w-6 h-6 rounded-full flex items-center justify-center text-[12px] font-bold shrink-0"
             style={{
               background: "linear-gradient(135deg, #B9752B, #D4862F)",
               color: "#FFF8F0",
@@ -122,7 +122,7 @@ function AccountMenuInner({ variant = "dark" }: AccountMenuProps) {
           />
         ) : balanceXlm !== null ? (
           <span
-            className="hidden sm:inline text-[11px] font-mono shrink-0 pl-1 border-l"
+            className="hidden sm:inline text-[13px] font-mono shrink-0 pl-1 border-l"
             style={{
               color: subText,
               borderColor: isLight

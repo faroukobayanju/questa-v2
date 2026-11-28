@@ -58,7 +58,7 @@ export type AppErrorCode =
 const VAULT_ERROR_MESSAGES: Record<number, { code: AppErrorCode; message: string }> = {
   1:  { code: "CONTRACT_ERROR",     message: "Vault contract is already initialized." },
   2:  { code: "CONTRACT_ERROR",     message: "Vault contract has not been initialized." },
-  3:  { code: "CONTRACT_ERROR",     message: "Invalid amount — must be greater than zero." },
+  3:  { code: "CONTRACT_ERROR",     message: "Invalid amount. Must be greater than zero." },
   4:  { code: "CONTRACT_ERROR",     message: "Invalid fee configuration." },
   5:  { code: "CONTRACT_ERROR",     message: "Campaign not found on-chain." },
   6:  { code: "CONTRACT_ERROR",     message: "Campaign is no longer active." },
@@ -205,7 +205,7 @@ export function parseStellarError(
   if (lc.includes("tx_bad_seq") || lc.includes("bad_seq") || lc.includes("sequence")) {
     return new AppError({
       code: "SEQUENCE_MISMATCH",
-      userMessage: "Account sequence out of sync — please try again.",
+      userMessage: "Account sequence out of sync. Please try again.",
       retryable: true,
       cause: err,
       context,
@@ -299,7 +299,7 @@ export function parseVerificationError(
   }
   return new AppError({
     code: "CRITERIA_CHECK_FAILED",
-    userMessage: "Verification check failed — please try again.",
+    userMessage: "Verification check failed. Please try again.",
     retryable: true,
     cause: err,
     context,
@@ -342,8 +342,8 @@ const CODE_MESSAGES: Partial<Record<AppErrorCode, string>> = {
   WRONG_CHAIN:           "Wrong Stellar network configured.",
   INSUFFICIENT_FUNDS:    "Insufficient XLM balance.",
   TX_FAILED:             "Stellar transaction failed on-chain.",
-  TX_TIMEOUT:            "Transaction is still pending — check Stellar Expert.",
-  TX_AMBIGUOUS:          "Transaction status unknown — check Stellar Expert before retrying.",
+  TX_TIMEOUT:            "Transaction is still pending. Check Stellar Expert.",
+  TX_AMBIGUOUS:          "Transaction status unknown. Check Stellar Expert before retrying.",
   SEQUENCE_MISMATCH:     "Account sequence error. Please try again.",
   CONTRACT_ERROR:        "Vault contract rejected the request.",
   SPONSOR_REJECTED:      "Fee-Bump sponsor rejected this transaction.",

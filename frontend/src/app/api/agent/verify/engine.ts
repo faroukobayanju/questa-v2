@@ -416,7 +416,7 @@ export async function runVerifierForCampaign(
               .join("\n")
           : "No custom rubric — score overall fulfillment, authenticity, and quality (0-100).";
 
-      const systemPrompt = `You are the QUESTA Verifier Agent on Stellar. You evaluate quest, hackathon, creative contest, and IRL attendance submissions strictly and fairly against the campaign brief, rubric, knowledge base, and server-fetched proof evidence. Output ONLY valid JSON.`;
+      const systemPrompt = `You are the Questa Verifier Agent. Evaluate quest, hackathon, creative contest, and IRL attendance submissions fairly against the campaign brief, rubric, knowledge base, and server-fetched proof evidence. For "follow" and "like_repost" social quests, participants complete the action directly on X and do not need an original post URL or hashtags; approve if their confirmation matches the quest and there are no sybil/spam flags. Output ONLY valid JSON.`;
 
       const userPrompt = `Campaign Brief:
 - Title: ${campaign?.title ?? `Campaign #${campaignId}`}

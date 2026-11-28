@@ -196,7 +196,7 @@ function QuestCard({
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-1.5 flex-wrap">
           <span
-            className="text-[11px] px-2.5 py-0.5 rounded-full font-semibold inline-flex items-center gap-1"
+            className="text-[13px] px-2.5 py-0.5 rounded-full font-semibold inline-flex items-center gap-1"
             style={{ background: catStyle.bg, color: catStyle.color }}
           >
             <CatIcon size={11} />
@@ -204,7 +204,7 @@ function QuestCard({
           </span>
 
           <span
-            className="text-[10px] px-2 py-0.5 rounded-full font-medium inline-flex items-center gap-1"
+            className="text-[12px] px-2 py-0.5 rounded-full font-medium inline-flex items-center gap-1"
             style={{
               background: dark ? "#1F1812" : "#F3ECE0",
               color: textMuted,
@@ -217,7 +217,7 @@ function QuestCard({
 
           {joined && (
             <span
-              className="text-[10px] px-2 py-0.5 rounded-full font-semibold inline-flex items-center gap-1"
+              className="text-[12px] px-2 py-0.5 rounded-full font-semibold inline-flex items-center gap-1"
               style={{ background: "#ADC6A32A", color: "#5A8A52" }}
             >
               <CheckCircle2 size={10} /> Joined
@@ -226,7 +226,7 @@ function QuestCard({
 
           {ended && (
             <span
-              className="text-[10px] px-2 py-0.5 rounded-full font-medium"
+              className="text-[12px] px-2 py-0.5 rounded-full font-medium"
               style={{
                 background: dark ? "#241D16" : "#EAE2D3",
                 color: textMuted,
@@ -239,7 +239,7 @@ function QuestCard({
 
         {!ended && q.endsAt > 0 && (
           <span
-            className="text-[11px] flex items-center gap-1 shrink-0 font-medium"
+            className="text-[13px] flex items-center gap-1 shrink-0 font-medium"
             style={{ color: textMuted }}
           >
             <Clock size={11} /> {formatCountdown(q.endsAt)}
@@ -253,7 +253,7 @@ function QuestCard({
         <div className="flex items-center gap-1.5 flex-wrap -mt-2">
           {q.entryCriteria === "min_xlm" && q.minXlm && q.minXlm > 0 && (
             <span
-              className="text-[10px] px-2 py-0.5 rounded-full inline-flex items-center gap-1"
+              className="text-[12px] px-2 py-0.5 rounded-full inline-flex items-center gap-1"
               style={{
                 background: "#B9752B1A",
                 color: "#B9752B",
@@ -265,7 +265,7 @@ function QuestCard({
           )}
           {q.category === "irl" && q.irlLocation && (
             <span
-              className="text-[10px] px-2 py-0.5 rounded-full inline-flex items-center gap-1 max-w-full truncate"
+              className="text-[12px] px-2 py-0.5 rounded-full inline-flex items-center gap-1 max-w-full truncate"
               style={{
                 background: "#ADC6A320",
                 color: "#5A8A52",
@@ -283,7 +283,7 @@ function QuestCard({
       <div className="flex-1">
         {q.orgName && (
           <p
-            className="text-[10px] font-semibold uppercase tracking-wider mb-0.5"
+            className="text-[12px] font-semibold uppercase tracking-wider mb-0.5"
             style={{ color: "#B9752B" }}
           >
             {q.orgName}
@@ -339,7 +339,7 @@ function QuestCard({
             <p className="text-xs font-semibold truncate" style={{ color: text }}>
               {s.val}
             </p>
-            <p className="text-[10px]" style={{ color: textMuted }}>
+            <p className="text-[12px]" style={{ color: textMuted }}>
               {s.label}
             </p>
           </div>
@@ -422,8 +422,8 @@ function QuestConcierge({
         {
           role: "assistant",
           content: stellarAddress
-            ? "Hi! I'm your Stellar Quest Concierge. I can check your XLM eligibility across Hackathons, IRL Tasks, Contests, and Social Quests, compare rewards, and review your past submissions. What can I help you find?"
-            : "Hi! I'm your Stellar Quest Concierge. Ask me about active Hackathons, IRL Tasks, Contests, or Social Quests on QUESTA — or sign in so I can check your XLM balance and personalized eligibility!",
+            ? "Hi! Ask me about active Hackathons, IRL Tasks, Contests, or Social Quests. I can check your XLM eligibility, compare rewards, and review your past submissions."
+            : "Hi! Ask me about active Hackathons, IRL Tasks, Contests, or Social Quests on Questa, or sign in so I can check your XLM balance and eligibility.",
         },
       ]);
     }
@@ -464,7 +464,7 @@ function QuestConcierge({
           content:
             json.reply ??
             json.error ??
-            "I'm sorry, something went wrong. Please try again.",
+            "Something went wrong. Please try again.",
         },
       ]);
     } catch {
@@ -472,7 +472,7 @@ function QuestConcierge({
         ...prev,
         {
           role: "assistant",
-          content: "I'm having trouble connecting right now. Please try again.",
+          content: "Could not connect. Please try again.",
         },
       ]);
     } finally {
@@ -495,7 +495,7 @@ function QuestConcierge({
         aria-label={
           open
             ? "Close Quest Concierge"
-            : "Open Quest Concierge — ask the Stellar AI"
+            : "Open Quest Concierge"
         }
       >
         {open ? (
@@ -540,7 +540,7 @@ function QuestConcierge({
               <p className="text-xs font-bold" style={{ color: text }}>
                 Quest Concierge
               </p>
-              <p className="text-[10px] truncate" style={{ color: muted }}>
+              <p className="text-[12px] truncate" style={{ color: muted }}>
                 Stellar AI · Read-only · Never signs for you
               </p>
             </div>
@@ -827,8 +827,8 @@ export default function QuestsPage() {
             Discover Quests
           </h1>
           <p className="text-sm" style={{ color: textMuted }}>
-            Join Hackathons, IRL Tasks, Creative Contests, and Social Quests —
-            verified by AI and paid instantly in XLM on Stellar.
+            Join Hackathons, IRL Tasks, Creative Contests, and Social Quests.
+            Verified by AI, paid in XLM on Stellar.
           </p>
         </div>
 

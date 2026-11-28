@@ -85,7 +85,7 @@ export default function FooterSection() {
           className="text-sm mb-8 max-w-md mx-auto relative"
           style={{ color: bodyTxt }}
         >
-          Create a Hackathon, IRL Event, Contest, or Social Quest — deposit your XLM pool, and let Questa settle payouts automatically on Stellar.
+          Create a hackathon, IRL event, contest, or social quest. Deposit your XLM pool and let Questa settle payouts on Stellar.
         </p>
 
         <Link
@@ -110,7 +110,7 @@ export default function FooterSection() {
           <div className="md:max-w-xs">
             <p className="font-semibold text-base mb-2" style={{ color: titleColor }}>Questa</p>
             <p className="text-sm leading-relaxed" style={{ color: bodyTxt }}>
-              AI-verified Hackathons, IRL Events, Contests &amp; Social Quests with instant XLM rewards on Stellar Testnet.
+              AI-verified hackathons, IRL events, contests, and social quests with XLM payouts on Stellar Testnet.
             </p>
           </div>
 
@@ -121,7 +121,7 @@ export default function FooterSection() {
               Get notified by email whenever a new quest is published.
             </p>
             {subscribed ? (
-              <p className="text-sm" style={{ color: successTxt }}>You&apos;re in — we&apos;ll email you for every new quest.</p>
+              <p className="text-sm" style={{ color: successTxt }}>Subscribed. We&apos;ll email you when new quests go live.</p>
             ) : (
               <form onSubmit={handleSubmit} className="flex gap-2">
                 <input

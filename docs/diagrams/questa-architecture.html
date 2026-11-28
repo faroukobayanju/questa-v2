@@ -1,0 +1,232 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Questa System Architecture</title>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    :root {
+      --color-paper:   #F5F0E8;
+      --color-ink:     #180E02;
+      --color-muted:   #6B5335;
+      --color-accent:  #9A5A1A;
+      --font-sans:     'Geist', system-ui, -apple-system, sans-serif;
+      --font-serif:    'Instrument Serif', Georgia, serif;
+      --font-mono:     'Geist Mono', ui-monospace, monospace;
+    }
+
+    body {
+      font-family: var(--font-sans);
+      background: var(--color-paper);
+      color: var(--color-ink);
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 3rem 2rem;
+    }
+
+    .frame { max-width: 1120px; width: 100%; }
+    .diagram-container { width: 100%; overflow-x: auto; }
+
+    .eyebrow {
+      font-family: var(--font-mono);
+      font-size: 0.66rem;
+      font-weight: 500;
+      letter-spacing: 0.18em;
+      text-transform: uppercase;
+      color: var(--color-muted);
+      margin-bottom: 0.5rem;
+    }
+
+    h1 {
+      font-family: var(--font-serif);
+      font-size: clamp(1.5rem, 2.4vw + 0.75rem, 2rem);
+      font-weight: 400;
+      letter-spacing: -0.02em;
+      line-height: 1.15;
+      color: var(--color-ink);
+      margin-bottom: 1.5rem;
+    }
+
+    svg { width: 100%; min-width: 960px; display: block; }
+    @media print {
+      .diagram-container { overflow-x: visible; }
+      svg { min-width: 0; }
+    }
+  </style>
+</head>
+<body>
+  <div class="frame">
+    <p class="eyebrow">Architecture · Questa on Stellar</p>
+    <h1>Questa System Architecture</h1>
+
+    <div class="diagram-container">
+      <svg viewBox="0 0 960 560" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="questa-architecture-title questa-architecture-desc">
+        <title id="questa-architecture-title">Questa System Architecture</title>
+        <desc id="questa-architecture-desc">How the Questa web app, Privy embedded Stellar wallet, Next.js API and AI agents, Supabase storage, and Soroban escrow contract interact.</desc>
+        <defs>
+          <marker id="arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
+            <polygon points="0 0, 8 3, 0 6" fill="#6B5335"/>
+          </marker>
+          <marker id="arrow-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
+            <polygon points="0 0, 8 3, 0 6" fill="#9A5A1A"/>
+          </marker>
+          <marker id="arrow-link" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
+            <polygon points="0 0, 8 3, 0 6" fill="#2E5AA8"/>
+          </marker>
+        </defs>
+
+        <!-- Paper background -->
+        <rect width="100%" height="100%" fill="#F5F0E8"/>
+
+        <!-- Zones (drawn before arrows and nodes) -->
+        <!-- Zone 1: Client (Browser) -->
+        <rect x="24" y="24" width="232" height="444" rx="8" fill="rgba(24,14,2,0.02)" stroke="rgba(24,14,2,0.12)" stroke-width="1"/>
+        <rect x="36" y="28" width="124" height="14" rx="2" fill="#F5F0E8"/>
+        <text x="98" y="38" fill="#6B5335" font-size="8" font-family="ui-monospace, monospace" text-anchor="middle" letter-spacing="0.14em">CLIENT · BROWSER</text>
+
+        <!-- Zone 2: Server (Next.js API) -->
+        <rect x="304" y="24" width="292" height="444" rx="8" fill="rgba(24,14,2,0.02)" stroke="rgba(24,14,2,0.12)" stroke-width="1"/>
+        <rect x="316" y="28" width="188" height="14" rx="2" fill="#F5F0E8"/>
+        <text x="410" y="38" fill="#6B5335" font-size="8" font-family="ui-monospace, monospace" text-anchor="middle" letter-spacing="0.14em">SERVER · NEXT.JS API ROUTES</text>
+
+        <!-- Zone 3: Stellar & External Services -->
+        <rect x="644" y="24" width="292" height="444" rx="8" fill="rgba(24,14,2,0.02)" stroke="rgba(24,14,2,0.12)" stroke-width="1"/>
+        <rect x="656" y="28" width="184" height="14" rx="2" fill="#F5F0E8"/>
+        <text x="748" y="38" fill="#6B5335" font-size="8" font-family="ui-monospace, monospace" text-anchor="middle" letter-spacing="0.14em">STELLAR &amp; EXTERNAL SERVICES</text>
+
+        <!-- Arrows (drawn before nodes, all orthogonal) -->
+        <!-- 1. Web App -> Privy Embedded Wallet (vertical straight) -->
+        <line x1="140" y1="156" x2="140" y2="232" stroke="#6B5335" stroke-width="1.2" marker-end="url(#arrow)"/>
+        <rect x="148" y="184" width="84" height="14" rx="2" fill="#F5F0E8"/>
+        <text x="190" y="194" fill="#6B5335" font-size="8" font-family="ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">ED25519 SIGN</text>
+
+        <!-- 2. Web App -> API & AI Agents (horizontal straight) -->
+        <line x1="232" y1="112" x2="328" y2="112" stroke="#2E5AA8" stroke-width="1.2" marker-end="url(#arrow-link)"/>
+        <rect x="244" y="92" width="72" height="14" rx="2" fill="#F5F0E8"/>
+        <text x="280" y="102" fill="#2E5AA8" font-size="8" font-family="ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">PRIVY JWT</text>
+
+        <!-- 3. Privy Embedded Wallet -> Fee-Bump Relayer (horizontal straight) -->
+        <line x1="232" y1="276" x2="328" y2="276" stroke="#9A5A1A" stroke-width="1.4" marker-end="url(#arrow-accent)"/>
+        <rect x="240" y="256" width="80" height="14" rx="2" fill="#F5F0E8"/>
+        <text x="280" y="266" fill="#9A5A1A" font-size="8" font-family="ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">SIGNED XDR</text>
+
+        <!-- 4. API & AI Agents -> DeepSeek LLM (horizontal straight) -->
+        <line x1="572" y1="100" x2="668" y2="100" stroke="#2E5AA8" stroke-width="1.2" marker-end="url(#arrow-link)"/>
+        <rect x="580" y="80" width="80" height="14" rx="2" fill="#F5F0E8"/>
+        <text x="620" y="90" fill="#2E5AA8" font-size="8" font-family="ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">JSON VERDICT</text>
+
+        <!-- 5. API & AI Agents -> Supabase Postgres & Storage (orthogonal right+down) -->
+        <path d="M 572,132 H 604 Q 612,132 612,140 V 396 Q 612,404 620,404 H 668" fill="none" stroke="#6B5335" stroke-width="1.2" marker-end="url(#arrow)"/>
+        <rect x="578" y="344" width="68" height="14" rx="2" fill="#F5F0E8"/>
+        <text x="612" y="354" fill="#6B5335" font-size="8" font-family="ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">DB &amp; PHOTOS</text>
+
+        <!-- 6. API & AI Agents -> Operator Payout Gate (vertical straight) -->
+        <line x1="450" y1="156" x2="450" y2="356" stroke="#9A5A1A" stroke-width="1.2" stroke-dasharray="4,3" marker-end="url(#arrow-accent)"/>
+        <rect x="460" y="184" width="104" height="14" rx="2" fill="#F5F0E8"/>
+        <text x="512" y="194" fill="#9A5A1A" font-size="8" font-family="ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">VERIFIED WINNERS</text>
+
+        <!-- 7. Fee-Bump Relayer -> Soroban Vault (horizontal straight) -->
+        <line x1="572" y1="264" x2="668" y2="264" stroke="#9A5A1A" stroke-width="1.4" marker-end="url(#arrow-accent)"/>
+        <rect x="582" y="244" width="76" height="14" rx="2" fill="#F5F0E8"/>
+        <text x="620" y="254" fill="#9A5A1A" font-size="8" font-family="ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">0-GAS BUMP</text>
+
+        <!-- 8. Operator Payout Gate -> Soroban Vault (orthogonal L-path up into bottom) -->
+        <path d="M 572,400 H 632 Q 640,400 640,392 V 296 Q 640,288 648,288 H 668" fill="none" stroke="#9A5A1A" stroke-width="1.4" marker-end="url(#arrow-accent)"/>
+        <rect x="576" y="408" width="84" height="14" rx="2" fill="#F5F0E8"/>
+        <text x="618" y="418" fill="#9A5A1A" font-size="8" font-family="ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">XLM PAYOUTS</text>
+
+        <!-- Nodes (all on 4px grid, opaque paper mask underneath) -->
+
+        <!-- Node 1: Questa Web App -->
+        <rect x="48" y="68" width="184" height="88" rx="6" fill="#F5F0E8"/>
+        <rect x="48" y="68" width="184" height="88" rx="6" fill="#FFFFFF" stroke="#180E02" stroke-width="1.2"/>
+        <rect x="60" y="80" width="56" height="14" rx="2" fill="rgba(24,14,2,0.07)"/>
+        <text x="88" y="90" fill="#6B5335" font-size="7" font-family="ui-monospace, monospace" text-anchor="middle" letter-spacing="0.14em">NEXT.JS 16</text>
+        <text x="60" y="114" fill="#180E02" font-size="12" font-weight="600" font-family="system-ui, sans-serif">Questa Web App</text>
+        <text x="60" y="132" fill="#6B5335" font-size="9" font-family="ui-monospace, monospace">Quests · Admin · Live QR</text>
+        <text x="60" y="144" fill="#6B5335" font-size="9" font-family="ui-monospace, monospace">Profile Wallet · Agents</text>
+
+        <!-- Node 2: Privy Embedded Wallet (Focal 1) -->
+        <rect x="48" y="232" width="184" height="88" rx="6" fill="#F5F0E8"/>
+        <rect x="48" y="232" width="184" height="88" rx="6" fill="rgba(154,90,26,0.08)" stroke="#9A5A1A" stroke-width="1.5"/>
+        <rect x="60" y="244" width="68" height="14" rx="2" fill="rgba(154,90,26,0.16)"/>
+        <text x="94" y="254" fill="#9A5A1A" font-size="7" font-family="ui-monospace, monospace" text-anchor="middle" letter-spacing="0.14em">PRIVY AUTH</text>
+        <text x="60" y="278" fill="#180E02" font-size="12" font-weight="600" font-family="system-ui, sans-serif">Embedded Stellar Wallet</text>
+        <text x="60" y="296" fill="#6B5335" font-size="9" font-family="ui-monospace, monospace">Email / Social -&gt; G... addr</text>
+        <text x="60" y="308" fill="#6B5335" font-size="9" font-family="ui-monospace, monospace">No extensions or seed phrases</text>
+
+        <!-- Node 3: API & AI Agents -->
+        <rect x="328" y="68" width="244" height="88" rx="6" fill="#F5F0E8"/>
+        <rect x="328" y="68" width="244" height="88" rx="6" fill="#FFFFFF" stroke="#180E02" stroke-width="1.2"/>
+        <rect x="340" y="80" width="68" height="14" rx="2" fill="rgba(24,14,2,0.07)"/>
+        <text x="374" y="90" fill="#6B5335" font-size="7" font-family="ui-monospace, monospace" text-anchor="middle" letter-spacing="0.14em">AI AGENTS</text>
+        <text x="340" y="114" fill="#180E02" font-size="12" font-weight="600" font-family="system-ui, sans-serif">Verifier · Copilot · Concierge</text>
+        <text x="340" y="132" fill="#6B5335" font-size="9" font-family="ui-monospace, monospace">oEmbed, GitHub, IRL code + SHA-256</text>
+        <text x="340" y="144" fill="#6B5335" font-size="9" font-family="ui-monospace, monospace">4-vector sybil checks &amp; scoring</text>
+
+        <!-- Node 4: Fee-Bump Relayer -->
+        <rect x="328" y="232" width="244" height="88" rx="6" fill="#F5F0E8"/>
+        <rect x="328" y="232" width="244" height="88" rx="6" fill="#FFFFFF" stroke="#180E02" stroke-width="1.2"/>
+        <rect x="340" y="244" width="76" height="14" rx="2" fill="rgba(24,14,2,0.07)"/>
+        <text x="378" y="254" fill="#6B5335" font-size="7" font-family="ui-monospace, monospace" text-anchor="middle" letter-spacing="0.14em">GAS RELAYER</text>
+        <text x="340" y="278" fill="#180E02" font-size="12" font-weight="600" font-family="system-ui, sans-serif">Fee-Bump Sponsor &amp; Faucet</text>
+        <text x="340" y="296" fill="#6B5335" font-size="9" font-family="ui-monospace, monospace">/api/stellar/sponsor + /faucet</text>
+        <text x="340" y="308" fill="#6B5335" font-size="9" font-family="ui-monospace, monospace">Allowlisted ops · 0 user gas</text>
+
+        <!-- Node 5: Operator Payout Gate -->
+        <rect x="328" y="356" width="244" height="88" rx="6" fill="#F5F0E8"/>
+        <rect x="328" y="356" width="244" height="88" rx="6" fill="#FFFFFF" stroke="#180E02" stroke-width="1.2"/>
+        <rect x="340" y="368" width="84" height="14" rx="2" fill="rgba(24,14,2,0.07)"/>
+        <text x="382" y="378" fill="#6B5335" font-size="7" font-family="ui-monospace, monospace" text-anchor="middle" letter-spacing="0.14em">PAYOUT ENGINE</text>
+        <text x="340" y="402" fill="#180E02" font-size="12" font-weight="600" font-family="system-ui, sans-serif">BigInt Stroop Allocator</text>
+        <text x="340" y="420" fill="#6B5335" font-size="9" font-family="ui-monospace, monospace">equal · ranked_tiers · lucky_draw</text>
+        <text x="340" y="432" fill="#6B5335" font-size="9" font-family="ui-monospace, monospace">Anchors SHA-256 reasoning_hash</text>
+
+        <!-- Node 6: DeepSeek LLM -->
+        <rect x="668" y="68" width="244" height="88" rx="6" fill="#F5F0E8"/>
+        <rect x="668" y="68" width="244" height="88" rx="6" fill="#FFFFFF" stroke="#180E02" stroke-width="1.2"/>
+        <rect x="680" y="80" width="60" height="14" rx="2" fill="rgba(46,90,168,0.10)"/>
+        <text x="710" y="90" fill="#2E5AA8" font-size="7" font-family="ui-monospace, monospace" text-anchor="middle" letter-spacing="0.14em">MODEL API</text>
+        <text x="680" y="114" fill="#180E02" font-size="12" font-weight="600" font-family="system-ui, sans-serif">DeepSeek LLM + Vision</text>
+        <text x="680" y="132" fill="#6B5335" font-size="9" font-family="ui-monospace, monospace">Zod-validated JSON verdicts</text>
+        <text x="680" y="144" fill="#6B5335" font-size="9" font-family="ui-monospace, monospace">Rubric scoring &amp; draft helper</text>
+
+        <!-- Node 7: Soroban questa_vault (Focal 2) -->
+        <rect x="668" y="232" width="244" height="88" rx="6" fill="#F5F0E8"/>
+        <rect x="668" y="232" width="244" height="88" rx="6" fill="rgba(154,90,26,0.08)" stroke="#9A5A1A" stroke-width="1.5"/>
+        <rect x="680" y="244" width="96" height="14" rx="2" fill="rgba(154,90,26,0.16)"/>
+        <text x="728" y="254" fill="#9A5A1A" font-size="7" font-family="ui-monospace, monospace" text-anchor="middle" letter-spacing="0.14em">STELLAR SOROBAN</text>
+        <text x="680" y="278" fill="#180E02" font-size="12" font-weight="600" font-family="system-ui, sans-serif">questa_vault + XLM SAC</text>
+        <text x="680" y="296" fill="#6B5335" font-size="9" font-family="ui-monospace, monospace">Escrow · distribute_payouts</text>
+        <text x="680" y="308" fill="#6B5335" font-size="9" font-family="ui-monospace, monospace">0% fee · ~5s atomic finality</text>
+
+        <!-- Node 8: Supabase Postgres & Storage -->
+        <rect x="668" y="356" width="244" height="88" rx="6" fill="#F5F0E8"/>
+        <rect x="668" y="356" width="244" height="88" rx="6" fill="#FFFFFF" stroke="#180E02" stroke-width="1.2"/>
+        <rect x="680" y="368" width="68" height="14" rx="2" fill="rgba(24,14,2,0.07)"/>
+        <text x="714" y="378" fill="#6B5335" font-size="7" font-family="ui-monospace, monospace" text-anchor="middle" letter-spacing="0.14em">DATA STORE</text>
+        <text x="680" y="402" fill="#180E02" font-size="12" font-weight="600" font-family="system-ui, sans-serif">Supabase Postgres &amp; Storage</text>
+        <text x="680" y="420" fill="#6B5335" font-size="9" font-family="ui-monospace, monospace">profiles · campaigns · submissions</text>
+        <text x="680" y="432" fill="#6B5335" font-size="9" font-family="ui-monospace, monospace">campaign_secrets · quest-proofs</text>
+
+        <!-- Bottom Legend Strip -->
+        <line x1="24" y1="496" x2="936" y2="496" stroke="rgba(24,14,2,0.14)" stroke-width="1"/>
+        <rect x="24" y="512" width="14" height="14" rx="3" fill="rgba(154,90,26,0.08)" stroke="#9A5A1A" stroke-width="1.4"/>
+        <text x="46" y="523" fill="#180E02" font-size="9" font-family="ui-monospace, monospace">Core Stellar / Wallet Primitives</text>
+
+        <rect x="268" y="512" width="14" height="14" rx="3" fill="#FFFFFF" stroke="#180E02" stroke-width="1.2"/>
+        <text x="290" y="523" fill="#180E02" font-size="9" font-family="ui-monospace, monospace">Application &amp; Storage Services</text>
+
+        <line x1="504" y1="519" x2="532" y2="519" stroke="#9A5A1A" stroke-width="1.4" marker-end="url(#arrow-accent)"/>
+        <text x="542" y="523" fill="#180E02" font-size="9" font-family="ui-monospace, monospace">On-Chain / Gasless Flow</text>
+
+        <line x1="712" y1="519" x2="740" y2="519" stroke="#2E5AA8" stroke-width="1.2" marker-end="url(#arrow-link)"/>
+        <text x="750" y="523" fill="#180E02" font-size="9" font-family="ui-monospace, monospace">Authenticated API / LLM</text>
+      </svg>
+    </div>
+  </div>
+</body>
+</html>

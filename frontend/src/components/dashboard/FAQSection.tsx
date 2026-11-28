@@ -7,11 +7,11 @@ import { useTheme } from "@/store/theme";
 const FAQS = [
   {
     q: "What is Questa?",
-    a: "Questa is an AI-verified quest and campaign platform on Stellar. Organizers launch Hackathons, IRL Events, Contests, and Social Quests, participants submit proof, and XLM rewards settle automatically via Soroban smart contracts in ~5 seconds.",
+    a: "Questa is an AI-verified quest platform on Stellar. Organizers run hackathons, IRL events, contests, and social quests, participants submit proof, and Soroban smart contracts settle XLM payouts in ~5 seconds.",
   },
   {
     q: "Do I need a browser wallet extension?",
-    a: "No! Sign in with your email, Google, or X account using Privy. Questa automatically provisions an embedded Stellar wallet for you and sponsors transaction gas via Stellar Fee-Bump.",
+    a: "No. Sign in with your email, Google, or X account using Privy. Questa creates an embedded Stellar wallet for you and sponsors transaction gas via Stellar Fee-Bump.",
   },
   {
     q: "How do I create a campaign?",
@@ -23,7 +23,7 @@ const FAQS = [
   },
   {
     q: "What does the Verifier Agent do?",
-    a: "The Verifier Agent evaluates GitHub repos, live demos, IRL check-in codes/photos, contest submissions, and social posts using DeepSeek AI — scoring quality, checking requirements, and filtering spam or duplicate entries automatically.",
+    a: "The Verifier Agent uses DeepSeek AI to review GitHub repos, live demos, IRL check-in codes and photos, contest entries, and social posts. It scores quality, checks requirements, and filters spam or duplicate entries.",
   },
   {
     q: "Do I need to link my X (Twitter) account?",
@@ -31,7 +31,7 @@ const FAQS = [
   },
   {
     q: "Can I withdraw my earned XLM?",
-    a: "Yes. Open your Profile Stellar Wallet Hub to view your full Stellar address, check your live XLM balance, fund testnet XLM in one click, or send XLM to any external Stellar address with zero gas fees.",
+    a: "Yes. Open your Profile wallet to view your Stellar address, check your XLM balance, request testnet XLM, or send XLM to any external Stellar address with zero gas fees.",
   },
 ];
 
@@ -78,7 +78,7 @@ export default function FAQSection() {
           Frequently Asked Questions
         </h2>
         <p className="text-sm max-w-lg mx-auto" style={{ color: subTxt }}>
-          Everything you need to know about Questa on Stellar Testnet.
+          Common questions about using Questa on Stellar Testnet.
         </p>
       </div>
 

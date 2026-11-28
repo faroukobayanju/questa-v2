@@ -157,7 +157,7 @@ export default function Home() {
         >
           <div className="w-3 h-3 rounded-full shrink-0" style={{ border: `1.5px solid ${tagBorder}` }} />
           <span className="text-sm" style={{ fontWeight: 400, color: tagColor, letterSpacing: "0.04em" }}>
-            Trustless rewards in ~5s. Powered by{" "}
+            XLM rewards in ~5s on{" "}
             <span className="font-semibold" style={{ color: "#B9752B" }}>Stellar</span>.
           </span>
         </div>
@@ -199,8 +199,8 @@ export default function Home() {
           className="flex flex-col justify-between gap-6 px-6 py-10 md:px-10 md:py-14 w-full md:w-[45%]"
         >
           <p className="text-base leading-relaxed max-w-sm" style={{ color: bodyColor, fontWeight: 400 }}>
-            Run Hackathons, IRL Events, Contests, and Social Quests. Sign in with email, Google, or X —
-            AI verifies every entry and Soroban settles XLM payouts in ~5 seconds with zero gas fees.
+            Run hackathons, IRL events, contests, and social quests. Sign in with email, Google, or X.
+            AI verifies each entry, and Soroban settles XLM payouts in ~5 seconds with zero gas fees.
           </p>
 
           {/* Stats are supplementary — hide on the smallest screens to declutter */}
@@ -250,11 +250,11 @@ export default function Home() {
             className="mb-3"
             style={{ fontSize: "clamp(22px, 3vw, 36px)", fontWeight: 600, letterSpacing: "-0.02em", color: h2Color }}
           >
-            AI-Verified Quests, Settled Instantly on Stellar
+            AI-Verified Quests, Settled on Stellar
           </h2>
           <p className="text-sm max-w-md mx-auto" style={{ color: subColor }}>
-            From Hackathons and IRL check-ins to Contests and Social Quests — launch in minutes,
-            let AI score every submission, and settle XLM payouts automatically via Soroban.
+            Run hackathons, IRL check-ins, contests, and social quests. AI scores each submission
+            and Soroban settles XLM payouts automatically.
           </p>
         </div>
 

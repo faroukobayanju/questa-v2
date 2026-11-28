@@ -17,10 +17,10 @@ const APP_URL = process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000";
 
 export const metadata: Metadata = {
   metadataBase: new URL(APP_URL),
-  title: "QUESTA v2 — AI-Powered Quests on Stellar",
+  title: "Questa: AI-Verified Quests on Stellar",
   description:
-    "AI-verified Social Quests, Hackathons, Contests, and IRL Check-Ins with gasless Privy Stellar wallets and instant XLM payouts on Soroban.",
-  applicationName: "QUESTA",
+    "AI-verified social quests, hackathons, contests, and IRL check-ins with fee-sponsored Privy Stellar wallets and XLM payouts on Soroban.",
+  applicationName: "Questa",
   // Single logo file served from public/questa-logo.png drives the tab favicon,
   // the link-share preview (Open Graph), and the X/Twitter card.
   icons: {
@@ -30,18 +30,18 @@ export const metadata: Metadata = {
   },
   openGraph: {
     type: "website",
-    siteName: "QUESTA",
-    title: "QUESTA v2 — AI-Powered Quests on Stellar",
+    siteName: "Questa",
+    title: "Questa: AI-Verified Quests on Stellar",
     description:
-      "AI-verified Social Quests, Hackathons, Contests, and IRL Check-Ins with gasless Privy Stellar wallets and instant XLM payouts on Soroban.",
+      "AI-verified social quests, hackathons, contests, and IRL check-ins with fee-sponsored Privy Stellar wallets and XLM payouts on Soroban.",
     url: APP_URL,
-    images: [{ url: "/questa-logo.png", width: 1254, height: 1254, alt: "QUESTA" }],
+    images: [{ url: "/questa-logo.png", width: 1254, height: 1254, alt: "Questa" }],
   },
   twitter: {
     card: "summary_large_image",
-    title: "QUESTA v2 — AI-Powered Quests on Stellar",
+    title: "Questa: AI-Verified Quests on Stellar",
     description:
-      "AI-verified Social Quests, Hackathons, Contests, and IRL Check-Ins with gasless Privy Stellar wallets and instant XLM payouts on Soroban.",
+      "AI-verified social quests, hackathons, contests, and IRL check-ins with fee-sponsored Privy Stellar wallets and XLM payouts on Soroban.",
     images: ["/questa-logo.png"],
   },
 };
