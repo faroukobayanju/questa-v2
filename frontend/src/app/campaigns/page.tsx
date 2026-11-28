@@ -28,6 +28,7 @@ import { useAuthStore } from "@/store/auth";
 import { useTheme } from "@/store/theme";
 import {
   queryVaultCampaigns,
+  queryVaultStats,
   stroopsToXlm,
   type OnChainCampaign,
 } from "@/lib/stellar";
@@ -382,7 +383,10 @@ function CampaignsInner({ onSignIn }: { onSignIn: () => void }) {
         .then((r) => (r.ok ? r.json() : { campaigns: [] }))
         .then((d) => (Array.isArray(d?.campaigns) ? (d.campaigns as CampaignRow[]) : []))
         .catch(() => [] as CampaignRow[]),
-      queryVaultCampaigns(100)
+      queryVaultStats()
+        .then((stats) => Math.max(0, stats.total_campaigns - 100))
+        .catch(() => 0)
+        .then((startAfter) => queryVaultCampaigns(100, startAfter))
         .then((list) => list.filter((c) => c.creator === stellarAddress))
         .catch(() => [] as OnChainCampaign[]),
     ])

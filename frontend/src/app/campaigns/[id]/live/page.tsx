@@ -631,7 +631,8 @@ function LiveStudioContent({
                   ? "Verified"
                   : rejected
                     ? "Rejected"
-                    : sub.agent_verdict === "flag"
+                    : sub.agent_verdict === "flag_for_human" ||
+                        sub.agent_verdict === "flag"
                       ? "Flagged"
                       : "Judging…";
 

@@ -58,6 +58,7 @@ import {
   buildCreateCampaignTx,
   pollStellarTx,
   queryVaultCampaigns,
+  queryVaultStats,
   stellarTxUrl,
 } from "@/lib/stellar";
 import type {
@@ -1986,6 +1987,8 @@ function CreateCampaignContent() {
   const [txHash, setTxHash] = useState("");
   const [createdCampaignId, setCreatedCampaignId] = useState<number | null>(null);
   const [createdCheckinCode, setCreatedCheckinCode] = useState<string | null>(null);
+  const [metadataError, setMetadataError] = useState("");
+  const [retryingMetadata, setRetryingMetadata] = useState(false);
   const [draftSaved, setDraftSaved] = useState(false);
   const [submitError, setSubmitError] = useState("");
   const [fundingFaucet, setFundingFaucet] = useState(false);
@@ -2196,6 +2199,131 @@ function CreateCampaignContent() {
     return true;
   };
 
+  const findLatestCreatorCampaignId = async (
+    creatorAddr: string,
+  ): Promise<number | null> => {
+    const startAfter = await queryVaultStats()
+      .then((stats) => Math.max(0, stats.total_campaigns - 100))
+      .catch(() => 0);
+    const onChainList = await queryVaultCampaigns(100, startAfter);
+    const myCampaigns = onChainList
+      .filter((c) => c.creator === creatorAddr)
+      .sort((a, b) => b.id - a.id);
+    return myCampaigns[0]?.id ?? null;
+  };
+
+  const persistCampaignMetadata = async (
+    campaignId: number,
+    createTxHash: string,
+  ): Promise<void> => {
+    const token = await getAccessToken();
+    if (!token) {
+      throw new Error(
+        "Session expired before campaign metadata could be saved. Please sign in and retry.",
+      );
+    }
+
+    const metaRes = await fetch("/api/campaigns", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({
+        campaign_id: campaignId,
+        org_name: form.org.trim(),
+        category: form.category,
+        title: form.title.trim(),
+        description: form.description.trim(),
+        quest_type: form.questType,
+        entry_criteria: form.entryCriteria,
+        min_xlm: form.entryCriteria === "min_xlm" ? form.minXlm : null,
+        required_hashtags: form.requiredHashtags.trim() || null,
+        tag_accounts: form.tagAccounts.trim() || null,
+        target_tweet_url:
+          form.category === "social" &&
+          (form.questType === "like_repost" ||
+            form.questType === "quote_tweet")
+            ? form.targetTweetUrl.trim() || null
+            : null,
+        follow_handle:
+          form.category === "social" && form.questType === "follow"
+            ? form.followHandle.trim().replace(/^@/, "") || null
+            : null,
+        rubric:
+          form.category === "hackathon" || form.category === "contest"
+            ? form.rubric
+            : null,
+        payout_mode: form.payoutMode,
+        prize_tiers:
+          form.payoutMode === "ranked_tiers" ? form.prizeTiers : null,
+        num_winners:
+          form.payoutMode === "lucky_draw" ? form.numWinners : null,
+        knowledge_base: form.knowledgeBase.trim() || null,
+        irl_location:
+          form.category === "irl" ? form.irlLocation.trim() || null : null,
+        require_photo: form.category === "irl" ? form.requirePhoto : false,
+        create_tx_hash: createTxHash,
+        auto_verify: true,
+        auto_distribute: form.autoDistribute,
+      }),
+    });
+
+    const metaJson = (await metaRes.json().catch(() => ({}))) as {
+      checkinCode?: string | null;
+      error?: string;
+    };
+
+    if (!metaRes.ok) {
+      throw new Error(
+        metaJson.error ||
+          `Failed to save campaign metadata (HTTP ${metaRes.status}).`,
+      );
+    }
+
+    if (metaJson.checkinCode) {
+      setCreatedCheckinCode(metaJson.checkinCode);
+    }
+
+    // Fire-and-forget subscriber notification
+    const catLabel =
+      CATEGORY_OPTIONS.find((c) => c.key === form.category)?.label ??
+      form.category;
+    fetch("/api/notify-quest", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        title: form.title.trim(),
+        platform: catLabel,
+        rewardXlm: String(form.rewardAmount),
+      }),
+    }).catch(() => {});
+  };
+
+  const handleRetryMetadata = async () => {
+    if (!stellarAddress || !txHash || retryingMetadata) return;
+    setRetryingMetadata(true);
+    try {
+      const targetId =
+        createdCampaignId ?? (await findLatestCreatorCampaignId(stellarAddress));
+      if (!targetId) {
+        throw new Error(
+          "Could not locate the newly created on-chain campaign ID yet. Please try again in a few seconds.",
+        );
+      }
+      setCreatedCampaignId(targetId);
+      await persistCampaignMetadata(targetId, txHash);
+      setMetadataError("");
+      toast.success("Campaign metadata saved!");
+    } catch (e: unknown) {
+      const msg = toastMessage(e);
+      setMetadataError(msg);
+      toast.error(msg, 0);
+    } finally {
+      setRetryingMetadata(false);
+    }
+  };
+
   const handleSubmit = async () => {
     if (!authenticated || !stellarAddress) {
       login();
@@ -2207,6 +2335,7 @@ function CreateCampaignContent() {
     }
 
     setSubmitError("");
+    setMetadataError("");
     setSubmitting(true);
     try {
       const startMs = new Date(`${form.startDate}T${form.startTime}`).getTime();
@@ -2249,89 +2378,25 @@ function CreateCampaignContent() {
         intervalMs: 1_500,
       });
 
-      // 4. Query newly created campaign_id from Soroban vault
+      // 4. Query newly created campaign_id from Soroban vault (handles >100 campaigns)
       setSubmitStatus("Saving v2 metadata & AI configuration…");
-      const onChainList = await queryVaultCampaigns(100);
-      const myCampaigns = onChainList
-        .filter((c) => c.creator === stellarAddress)
-        .sort((a, b) => b.id - a.id);
-      const newest = myCampaigns[0];
-      const newCampaignId = newest?.id ?? null;
-
-      if (newCampaignId) {
-        setCreatedCampaignId(newCampaignId);
-        const token = await getAccessToken();
-        if (token) {
-          const metaRes = await fetch("/api/campaigns", {
-            method: "POST",
-            headers: {
-              "Content-Type": "application/json",
-              Authorization: `Bearer ${token}`,
-            },
-            body: JSON.stringify({
-              campaign_id: newCampaignId,
-              org_name: form.org.trim(),
-              category: form.category,
-              title: form.title.trim(),
-              description: form.description.trim(),
-              quest_type: form.questType,
-              entry_criteria: form.entryCriteria,
-              min_xlm: form.entryCriteria === "min_xlm" ? form.minXlm : null,
-              required_hashtags: form.requiredHashtags.trim() || null,
-              tag_accounts: form.tagAccounts.trim() || null,
-              target_tweet_url:
-                form.category === "social" &&
-                (form.questType === "like_repost" ||
-                  form.questType === "quote_tweet")
-                  ? form.targetTweetUrl.trim() || null
-                  : null,
-              follow_handle:
-                form.category === "social" && form.questType === "follow"
-                  ? form.followHandle.trim().replace(/^@/, "") || null
-                  : null,
-              rubric:
-                form.category === "hackathon" || form.category === "contest"
-                  ? form.rubric
-                  : null,
-              payout_mode: form.payoutMode,
-              prize_tiers:
-                form.payoutMode === "ranked_tiers" ? form.prizeTiers : null,
-              num_winners:
-                form.payoutMode === "lucky_draw" ? form.numWinners : null,
-              knowledge_base: form.knowledgeBase.trim() || null,
-              irl_location:
-                form.category === "irl" ? form.irlLocation.trim() || null : null,
-              require_photo: form.category === "irl" ? form.requirePhoto : false,
-              create_tx_hash: sponsored.txHash,
-              auto_verify: true,
-              auto_distribute: form.autoDistribute,
-            }),
-          });
-          const metaJson = (await metaRes.json().catch(() => ({}))) as {
-            checkinCode?: string | null;
-          };
-          if (metaJson.checkinCode) {
-            setCreatedCheckinCode(metaJson.checkinCode);
-          }
+      let metadataFailedMsg = "";
+      try {
+        const newCampaignId = await findLatestCreatorCampaignId(stellarAddress);
+        if (!newCampaignId) {
+          throw new Error(
+            "Escrow confirmed on Stellar, but the new on-chain campaign ID could not be resolved yet.",
+          );
         }
-
-        // Fire-and-forget subscriber notification
-        const catLabel =
-          CATEGORY_OPTIONS.find((c) => c.key === form.category)?.label ??
-          form.category;
-        fetch("/api/notify-quest", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            title: form.title.trim(),
-            platform: catLabel,
-            rewardXlm: String(form.rewardAmount),
-          }),
-        }).catch(() => {});
+        setCreatedCampaignId(newCampaignId);
+        await persistCampaignMetadata(newCampaignId, sponsored.txHash);
+      } catch (metaErr: unknown) {
+        metadataFailedMsg = toastMessage(metaErr);
+        setMetadataError(metadataFailedMsg);
       }
 
-      // Remove draft if launched from draft
-      if (draftId) {
+      // Remove draft if launched from draft and metadata succeeded
+      if (draftId && !metadataFailedMsg) {
         try {
           const raw = localStorage.getItem(DRAFTS_KEY(stellarAddress));
           if (raw) {
@@ -2350,7 +2415,14 @@ function CreateCampaignContent() {
 
       await refreshBalance();
       setSubmitted(true);
-      toast.success("Campaign escrowed on Stellar Soroban!");
+      if (metadataFailedMsg) {
+        toast.warning(
+          "Escrow funded on Stellar, but saving metadata failed — use Retry below.",
+          0,
+        );
+      } else {
+        toast.success("Campaign escrowed on Stellar Soroban!");
+      }
     } catch (e: unknown) {
       const msg = toastMessage(e);
       setSubmitError(msg);
@@ -2361,7 +2433,7 @@ function CreateCampaignContent() {
     }
   };
 
-  // ── Success Screen ──────────────────────────────────────────────────────────
+  // ── Success / Partial-Sync Screen ───────────────────────────────────────────
   if (submitted) {
     return (
       <ColorCtx.Provider value={C}>
@@ -2375,25 +2447,68 @@ function CreateCampaignContent() {
           <div
             className="w-16 h-16 rounded-full flex items-center justify-center"
             style={{
-              background: C.greenBg,
-              border: `2px solid ${C.greenBorder}`,
+              background: metadataError ? C.amberBg : C.greenBg,
+              border: `2px solid ${metadataError ? C.amberBorder : C.greenBorder}`,
             }}
           >
-            <CheckCircle2 size={34} style={{ color: C.greenDark }} />
+            {metadataError ? (
+              <AlertCircle size={34} style={{ color: C.amber }} />
+            ) : (
+              <CheckCircle2 size={34} style={{ color: C.greenDark }} />
+            )}
           </div>
           <div className="text-center max-w-md">
             <h2
               className="text-2xl font-bold mb-2"
               style={{ color: C.text, letterSpacing: "-0.02em" }}
             >
-              Campaign Live on Stellar!
+              {metadataError
+                ? "Escrow Funded — Metadata Sync Needed"
+                : "Campaign Live on Stellar!"}
             </h2>
             <p className="text-sm" style={{ color: C.textMuted }}>
-              {form.rewardAmount} XLM is locked in the Soroban vault with 0%
-              platform fee and 0 XLM gas. Share your Live QR Studio or manage
-              submissions in the AI Judge dashboard.
+              {metadataError
+                ? `Your ${form.rewardAmount} XLM escrow is confirmed on Stellar, but saving campaign metadata to Questa failed. Retry below so your rubric, knowledge base, and QR settings are persisted.`
+                : `${form.rewardAmount} XLM is locked in the Soroban vault with 0% platform fee and 0 XLM gas. Share your Live QR Studio or manage submissions in the AI Judge dashboard.`}
             </p>
           </div>
+
+          {metadataError && (
+            <div
+              className="rounded-2xl p-4 max-w-md w-full space-y-3"
+              style={{
+                background: C.errorBg,
+                border: `1px solid ${C.errorBorder}`,
+              }}
+            >
+              <div className="flex items-start gap-2.5">
+                <AlertCircle
+                  size={16}
+                  className="shrink-0 mt-0.5"
+                  style={{ color: C.error }}
+                />
+                <p className="text-xs leading-relaxed" style={{ color: C.error }}>
+                  {metadataError}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={handleRetryMetadata}
+                disabled={retryingMetadata}
+                className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-xs font-semibold transition-opacity hover:opacity-85 disabled:opacity-40 cursor-pointer"
+                style={{ background: C.amber, color: "#FFF8F0" }}
+              >
+                {retryingMetadata ? (
+                  <>
+                    <Loader2 size={13} className="animate-spin" /> Retrying
+                    Metadata Save…
+                  </>
+                ) : (
+                  <>Retry Saving Metadata</>
+                )}
+              </button>
+            </div>
+          )}
 
           {createdCheckinCode && (
             <div
@@ -2476,6 +2591,7 @@ function CreateCampaignContent() {
                 setTxHash("");
                 setCreatedCampaignId(null);
                 setCreatedCheckinCode(null);
+                setMetadataError("");
                 setFormRaw(INITIAL_FORM);
                 setStep(0);
               }}
