@@ -62,18 +62,20 @@ graph TB
 | **Native XLM SAC** | `CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC` |
 | **Operator Public Key** | `GBAESPE6OV6TKDBENLTQU3BIICKA2O4QIM4R3XI5MNGU7ICASQFKIIX5` |
 | **Fee-Bump Sponsor Public Key** | `GDIGNIVPKHWDGEZOT6JUEQSR7XEQVMN4XDCKAXVSDLNBS6VYPQECYM6Q` |
-| **Platform Fee** | `0%` default (`fee_bps = 0`, configurable by admin up to cap) |
+| **Platform Fee** | `0%` default (`fee_bps = 0`, set at initialization via `init` up to the 10% `MAX_FEE_BPS` cap) |
 
 ### Soroban Vault Entrypoints (`contracts/questa_vault`)
 
 | Method | Description |
 |---|---|
-| `initialize` | Sets admin, treasury, and initial `fee_bps` (default `0`) |
+| `init` | Initializes `admin`, `treasury`, and `fee_bps` (default `0`, capped at `MAX_FEE_BPS = 1000` / 10%) |
 | `create_campaign` | Escrows XLM SAC reward pool and registers creator + AI operator |
 | `distribute_payouts` | Creator or operator pays verified winners in one atomic tx and anchors 32-byte `reasoning_hash` |
 | `cancel_campaign` | Creator cancels an active campaign and reclaims escrowed XLM |
-| `set_fee_bps` | Admin updates configurable protocol fee in basis points |
-| `get_campaign` / `list_campaigns` / `get_payouts` / `get_stats` | Read-only vault state queries |
+| `get_campaign` | Read-only query for a single campaign by `u64` ID |
+| `list_campaigns` | Paginated read-only query of vault campaigns |
+| `get_payouts` | Read-only query for recorded payout distributions on a campaign |
+| `get_stats` | Read-only global vault counters (`total_campaigns`, `total_winners_paid`, `total_rewards_distributed`) |
 
 ---
 

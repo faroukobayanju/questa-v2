@@ -415,20 +415,18 @@ function QuestConcierge({
   const inputBg = dark ? "#0D0A07" : "#F5F0E8";
 
   const handleToggleOpen = () => {
-    setOpen((wasOpen) => {
-      const nextOpen = !wasOpen;
-      if (nextOpen && messages.length === 0) {
-        setMessages([
-          {
-            role: "assistant",
-            content: stellarAddress
-              ? "Hi! I'm your Stellar Quest Concierge. I can check your XLM eligibility across Hackathons, IRL Tasks, Contests, and Social Quests, compare rewards, and review your past submissions. What can I help you find?"
-              : "Hi! I'm your Stellar Quest Concierge. Ask me about active Hackathons, IRL Tasks, Contests, or Social Quests on QUESTA — or sign in so I can check your XLM balance and personalized eligibility!",
-          },
-        ]);
-      }
-      return nextOpen;
-    });
+    const nextOpen = !open;
+    if (nextOpen && messages.length === 0) {
+      setMessages([
+        {
+          role: "assistant",
+          content: stellarAddress
+            ? "Hi! I'm your Stellar Quest Concierge. I can check your XLM eligibility across Hackathons, IRL Tasks, Contests, and Social Quests, compare rewards, and review your past submissions. What can I help you find?"
+            : "Hi! I'm your Stellar Quest Concierge. Ask me about active Hackathons, IRL Tasks, Contests, or Social Quests on QUESTA — or sign in so I can check your XLM balance and personalized eligibility!",
+        },
+      ]);
+    }
+    setOpen(nextOpen);
   };
 
   useEffect(() => {
