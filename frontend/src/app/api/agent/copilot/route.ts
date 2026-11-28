@@ -2,96 +2,41 @@
  * Campaign Copilot — POST /api/agent/copilot
  *
  * Two modes:
- *   1. compose — natural language brief → complete campaign config
- *   2. insights — campaign metrics → creator recommendations (for admin dashboard)
+ *   1. `compose`  — natural-language brief -> complete v2 Stellar campaign config
+ *                   across all 4 categories (`social`, `hackathon`, `contest`, `irl`)
+ *   2. `insights` — Stellar/XLM campaign metrics + Supabase submission quality
+ *                   distribution -> actionable creator recommendations
  *
- * Body:
- *   { mode: "compose", brief: string }
- *   { mode: "insights", campaign_id: number, title: string, description: string,
- *     platform: string, participant_count: number, max_participants: number,
- *     created_at: number, ends_at: number, status: string, reward_pool_inj: number,
- *     submissions: { post_url: string|null, joined_at: number }[] }
- *
- * Every recommendation is logged to agent_actions.
+ * Every recommendation is logged to `agent_actions`.
  */
 import { NextRequest, NextResponse } from "next/server";
-import { z } from "zod";
 import { llmCall } from "@/lib/agent/llm";
-import { createRouteLogger } from "@/lib/logger";
 import { isAppError } from "@/lib/errors";
-import { createClient } from "@supabase/supabase-js";
+import { createRouteLogger } from "@/lib/logger";
+import { getSupabaseServer } from "@/lib/supabase";
+import {
+  ComposeOutputSchema,
+  CopilotBodySchema,
+  InsightsOutputSchema,
+  type ComposeOutput,
+} from "./schemas";
+
+export const runtime = "nodejs";
 
 const log = createRouteLogger("/api/agent/copilot");
 
-// ── Input schemas ─────────────────────────────────────────────────────────────
-
-const ComposeBodySchema = z.object({
-  mode:  z.literal("compose"),
-  brief: z.string().min(1).max(1000),
-});
-
-const InsightsBodySchema = z.object({
-  mode:              z.literal("insights"),
-  campaign_id:       z.number().int().positive().optional(),
-  title:             z.string(),
-  description:       z.string(),
-  platform:          z.string(),
-  participant_count: z.number().int().min(0),
-  max_participants:  z.number().int().min(1),
-  created_at:        z.number(),
-  ends_at:           z.number(),
-  status:            z.string(),
-  reward_pool_inj:   z.number().min(0),
-  submissions:       z.array(z.object({
-    post_url:  z.string().nullable(),
-    joined_at: z.number(),
-  })),
-});
-
-const CopilotBodySchema = z.union([ComposeBodySchema, InsightsBodySchema]);
-
-function getSupabase() {
-  return createClient(
-    process.env.NEXT_PUBLIC_SUPABASE_URL  ?? "",
-    process.env.SUPABASE_SERVICE_ROLE_KEY ?? process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ?? "",
-  );
-}
-
-// ── Compose schemas ───────────────────────────────────────────────────────────
-
-const ComposeOutputSchema = z.object({
-  title:              z.string(),
-  description:        z.string(),
-  quest_type:         z.enum(["post_original", "like_repost", "follow", "quote_tweet"]),
-  entry_criteria:     z.enum(["none", "min_inj", "nft_holder", "min_followers"]),
-  required_hashtags:  z.string(),
-  follow_handle:      z.string().nullable(),
-  duration_days:      z.number().int().min(1).max(30),
-  reward_suggestion:  z.number().min(0.1),
-  max_participants:   z.number().int().min(10),
-  distribution:       z.enum(["equal", "lucky_draw"]),
-  reasoning:          z.string(),
-  economic_warning:   z.string().nullable(),
-});
-
-const InsightsOutputSchema = z.object({
-  participation_rate:      z.number(),
-  velocity:                z.enum(["fast", "steady", "slow"]),
-  projected_fill:          z.enum(["full", "partial", "low"]),
-  content_diversity_hint:  z.string(),
-  top_recommendation:      z.string(),
-  additional_tips:         z.array(z.string()),
-  sentiment:               z.enum(["strong", "good", "weak"]),
-  sentiment_label:         z.string(),
-  urgency:                 z.enum(["high", "medium", "low"]),
-  urgency_message:         z.string(),
-});
-
-// ── Sanity check economics ────────────────────────────────────────────────────
-function checkEconomics(config: z.infer<typeof ComposeOutputSchema>): string | null {
-  const perParticipant = config.reward_suggestion / config.max_participants;
-  if (perParticipant < 0.001) {
-    return `Warning: reward per participant is very low (${perParticipant.toFixed(6)} INJ). Consider reducing max_participants or increasing reward_suggestion.`;
+function checkEconomics(config: ComposeOutput): string | null {
+  if (config.payout_mode === "equal_verified") {
+    const perParticipant = config.reward_suggestion / config.max_participants;
+    if (perParticipant < 0.1) {
+      return `Warning: reward per participant is low (${perParticipant.toFixed(3)} XLM). Consider reducing max_participants or increasing reward_suggestion.`;
+    }
+  }
+  if (config.payout_mode === "ranked_tiers" && config.prize_tiers) {
+    const sumPct = config.prize_tiers.reduce((acc, t) => acc + t.pct, 0);
+    if (sumPct > 100) {
+      return `Warning: prize_tiers percentages sum to ${sumPct}% (exceeds 100%).`;
+    }
   }
   if (config.duration_days < 2 && config.max_participants > 500) {
     return `Warning: ${config.duration_days}-day campaign with ${config.max_participants} spots may not fill. Consider extending to at least 5 days.`;
@@ -99,7 +44,6 @@ function checkEconomics(config: z.infer<typeof ComposeOutputSchema>): string | n
   return null;
 }
 
-// ── Handler ───────────────────────────────────────────────────────────────────
 export async function POST(req: NextRequest) {
   const t0 = log.start();
 
@@ -112,67 +56,87 @@ export async function POST(req: NextRequest) {
   }
 
   const body = parsed.data;
-  const mode = body.mode;
 
   // ── Mode: compose ──────────────────────────────────────────────────────────
-  if (mode === "compose") {
-    const brief = String(body.brief ?? "").trim();
+  if (body.mode === "compose") {
+    const brief = body.brief.trim();
     if (!brief) {
       return NextResponse.json({ error: "brief is required" }, { status: 400 });
     }
 
-    const system = `You are an expert Web3 quest campaign designer on the Injective blockchain. Transform the creator's brief into a complete, production-ready campaign configuration. Apply sanity checks on economics.
+    const system = `You are an expert Web3 campaign designer for QUESTA on the Stellar (Soroban) blockchain. Transform the creator's brief into a complete, production-ready v2 campaign configuration.
 
 Rules:
-- quest_type: post_original | like_repost | follow | quote_tweet
-- entry_criteria: none | min_inj | nft_holder | min_followers (use none unless brief specifies)
-- required_hashtags: 2-4, comma-separated, no # prefix, always include "Injective"
-- follow_handle: only for follow quest_type, else null
-- duration_days: 3-14 based on ambition
-- reward_suggestion: total INJ pool (0.5-20 INJ, most campaigns 1-5 INJ)
-- max_participants: 50-2000
-- distribution: equal for brand awareness, lucky_draw for viral/contest
+- category: "social" (X/Twitter quests), "hackathon" (GitHub + demo builds), "contest" (memes/art/videos/threads), or "irl" (physical meetups/events)
+- quest_type: "post_original" | "like_repost" | "follow" | "quote_tweet"
+- entry_criteria: "none" | "min_xlm" (use "none" unless brief mentions XLM balance requirement)
+- min_xlm: number >= 0 when entry_criteria === "min_xlm", else null
+- required_hashtags: 2-4 comma-separated tags without # prefix (include "Stellar" for social campaigns; "" if not applicable)
+- follow_handle: handle without @ only for follow quests, else null
+- rubric: 3-4 scored criteria whose weights sum to 100
+- payout_mode: "equal_verified" (best for social/irl), "ranked_tiers" (best for hackathon/contest), or "lucky_draw"
+- prize_tiers: when payout_mode === "ranked_tiers", provide 3-5 tiers (e.g. 1st 50%, 2nd 30%, 3rd 20%), else null
+- num_winners: when payout_mode === "lucky_draw", provide positive integer, else null
+- irl_location: city/venue string when category === "irl", else null
+- require_photo: true for irl/visual contests if appropriate, else false
+- duration_days: 1-30 based on ambition
+- reward_suggestion: total XLM pool (typically 25-2000 XLM)
+- max_participants: realistic cap (10-1000)
 - economic_warning: null or a concise warning if economics look problematic
-- reasoning: one sentence explaining key choices
+- reasoning: one concise sentence explaining key choices
 Output ONLY valid JSON.`;
 
     const user = `Campaign brief: "${brief}"
 
-Return JSON:
+Return JSON matching:
 {
-  "title": string (≤70 chars, action-oriented),
-  "description": string (120-280 chars, specific),
+  "title": string (<=70 chars),
+  "description": string (120-280 chars),
+  "category": "social"|"hackathon"|"contest"|"irl",
   "quest_type": "post_original"|"like_repost"|"follow"|"quote_tweet",
-  "entry_criteria": "none"|"min_inj"|"nft_holder"|"min_followers",
+  "entry_criteria": "none"|"min_xlm",
+  "min_xlm": number|null,
   "required_hashtags": string,
   "follow_handle": string|null,
+  "rubric": [{ "name": string, "weight": number, "description": string }],
+  "payout_mode": "equal_verified"|"ranked_tiers"|"lucky_draw",
+  "prize_tiers": [{ "rank": number, "label": string, "pct": number }] | null,
+  "num_winners": number|null,
+  "irl_location": string|null,
+  "require_photo": boolean,
   "duration_days": number,
   "reward_suggestion": number,
   "max_participants": number,
-  "distribution": "equal"|"lucky_draw",
   "reasoning": string,
   "economic_warning": string|null
 }`;
 
     try {
-      const result = await llmCall({ system, user, maxTokens: 500, temperature: 0.7 }, ComposeOutputSchema);
+      const result = await llmCall(
+        { system, user, maxTokens: 750, temperature: 0.6 },
+        ComposeOutputSchema,
+      );
 
-      // Augment with our own economics check
       const econCheck = result.economic_warning ?? checkEconomics(result);
 
-      // Log recommendation to agent_actions
-      const supabase = getSupabase();
-      await supabase.from("agent_actions").insert({
-        agent:       "copilot",
-        action_type: "compose_campaign",
-        input:       { brief },
-        reasoning:   result.reasoning,
-        decision:    "compose",
-        confidence:  90,
-        status:      "confirmed",
-      });
+      try {
+        const supabase = getSupabaseServer();
+        await supabase.from("agent_actions").insert({
+          agent: "copilot",
+          action_type: "compose_campaign",
+          input: { brief, category: result.category },
+          reasoning: result.reasoning,
+          decision: "compose",
+          confidence: 90,
+          status: "confirmed",
+        });
+      } catch (logErr) {
+        log.warn("Failed to log copilot compose action", {
+          error: logErr instanceof Error ? logErr.message : String(logErr),
+        });
+      }
 
-      log.end("Copilot compose complete", t0);
+      log.end("Copilot compose complete", t0, { category: result.category });
       return NextResponse.json({ ...result, economic_warning: econCheck });
     } catch (err) {
       log.error("Copilot compose failed", err);
@@ -184,35 +148,86 @@ Return JSON:
   }
 
   // ── Mode: insights ─────────────────────────────────────────────────────────
-  if (mode === "insights") {
-    const campaign_id = Number(body.campaign_id);
-    const now         = Date.now() / 1000;
-    const endsAt      = Number(body.ends_at ?? 0);
-    const createdAt   = Number(body.created_at ?? 0);
-    const totalSec    = endsAt - createdAt;
-    const elapsedSec  = Math.max(0, now - createdAt);
-    const daysLeft    = Math.round(Math.max(0, endsAt - now) / 86400);
-    const fillPct     = Number(body.max_participants) > 0
-      ? Math.round((Number(body.participant_count) / Number(body.max_participants)) * 100)
+  const campaignId = body.campaign_id;
+  const now = Date.now() / 1000;
+  const totalSec = body.ends_at - body.created_at;
+  const elapsedSec = Math.max(0, now - body.created_at);
+  const daysLeft = Math.round(Math.max(0, body.ends_at - now) / 86400);
+  const fillPct =
+    body.max_participants > 0
+      ? Math.round((body.participant_count / body.max_participants) * 100)
       : 0;
-    const timeElapsedPct = totalSec > 0 ? Math.round((elapsedSec / totalSec) * 100) : 100;
-    const subs = Array.isArray(body.submissions) ? body.submissions as { post_url: string | null }[] : [];
-    const subWithUrl = subs.filter(s => s.post_url).length;
-    const submissionRate = Number(body.participant_count) > 0
-      ? Math.round((subWithUrl / Number(body.participant_count)) * 100)
-      : 0;
+  const timeElapsedPct =
+    totalSec > 0 ? Math.round((elapsedSec / totalSec) * 100) : 100;
 
-    const system = `You are a Web3 campaign performance analyst for Injective blockchain reward campaigns. Analyze metrics and provide concrete, actionable creator recommendations. Be concise. Output ONLY valid JSON.`;
+  // Enrich with real submission quality distribution from Supabase
+  let qualityStats = {
+    total: body.submissions.length,
+    approved: 0,
+    rejected: 0,
+    flagged: 0,
+    pending: 0,
+    avgScore: null as number | null,
+  };
 
-    const user = `Campaign: "${body.title}"
+  if (campaignId) {
+    try {
+      const supabase = getSupabaseServer();
+      const { data: subRows } = await supabase
+        .from("submissions")
+        .select("agent_verdict, agent_score, creator_override")
+        .eq("campaign_id", campaignId);
+
+      if (subRows && subRows.length > 0) {
+        const scores: number[] = [];
+        let approved = 0;
+        let rejected = 0;
+        let flagged = 0;
+        let pending = 0;
+
+        for (const r of subRows) {
+          const eff = r.creator_override ?? r.agent_verdict;
+          if (eff === "approve" || eff === "approved") approved++;
+          else if (eff === "reject" || eff === "rejected") rejected++;
+          else if (eff === "flag_for_human") flagged++;
+          else pending++;
+          if (typeof r.agent_score === "number") scores.push(r.agent_score);
+        }
+
+        qualityStats = {
+          total: subRows.length,
+          approved,
+          rejected,
+          flagged,
+          pending,
+          avgScore:
+            scores.length > 0
+              ? Math.round(
+                  (scores.reduce((a, b) => a + b, 0) / scores.length) * 10,
+                ) / 10
+              : null,
+        };
+      }
+    } catch {
+      // Non-fatal — continue with request metrics
+    }
+  }
+
+  const system = `You are a Web3 campaign performance analyst for QUESTA on the Stellar (Soroban) blockchain. Analyze campaign metrics and submission quality distribution to give concrete, actionable creator recommendations. Output ONLY valid JSON.`;
+
+  const user = `Campaign: "${body.title}"
+Category: ${body.category ?? body.platform ?? "social"}, Status: ${body.status}
 Description: ${body.description}
-Platform: ${body.platform}, Status: ${body.status}
-Reward pool: ${body.reward_pool_inj} INJ
+Escrowed Reward Pool: ${body.reward_pool_xlm} XLM
 
-Metrics:
+Participation Metrics:
 - ${body.participant_count}/${body.max_participants} spots (${fillPct}%)
-- ${subWithUrl}/${body.participant_count} have submitted (${submissionRate}%)
 - ${timeElapsedPct}% through timeline, ${daysLeft} days left
+
+Submission Quality Distribution:
+- Total recorded submissions: ${qualityStats.total}
+- Approved: ${qualityStats.approved}, Flagged for review: ${qualityStats.flagged}, Rejected: ${qualityStats.rejected}, Pending: ${qualityStats.pending}
+- Average AI quality score: ${qualityStats.avgScore !== null ? `${qualityStats.avgScore}/100` : "N/A"}
 
 Return JSON:
 {
@@ -228,33 +243,43 @@ Return JSON:
   "urgency_message": string
 }`;
 
-    try {
-      const result = await llmCall({ system, user, maxTokens: 450, temperature: 0.5 }, InsightsOutputSchema);
+  try {
+    const result = await llmCall(
+      { system, user, maxTokens: 450, temperature: 0.5 },
+      InsightsOutputSchema,
+    );
 
-      // Log recommendation
-      if (campaign_id) {
-        const supabase = getSupabase();
+    if (campaignId) {
+      try {
+        const supabase = getSupabaseServer();
         await supabase.from("agent_actions").insert({
-          agent:       "copilot",
+          agent: "copilot",
           action_type: "campaign_insights",
-          campaign_id,
-          reasoning:   result.top_recommendation,
-          decision:    "insights",
-          confidence:  80,
-          status:      "confirmed",
+          campaign_id: campaignId,
+          reasoning: result.top_recommendation,
+          decision: "insights",
+          confidence: 80,
+          status: "confirmed",
         });
+      } catch {
+        // Non-fatal
       }
-
-      log.end("Copilot insights complete", t0, { campaign_id });
-      return NextResponse.json({ ...result, participation_rate: fillPct });
-    } catch (err) {
-      log.error("Copilot insights failed", err, { campaign_id });
-      if (isAppError(err)) {
-        return NextResponse.json({ error: err.userMessage }, { status: 500 });
-      }
-      return NextResponse.json({ error: "Insights generation failed" }, { status: 500 });
     }
-  }
 
-  return NextResponse.json({ error: `Unknown mode: ${mode}` }, { status: 400 });
+    log.end("Copilot insights complete", t0, { campaign_id: campaignId });
+    return NextResponse.json({
+      ...result,
+      participation_rate: fillPct,
+      quality_distribution: qualityStats,
+    });
+  } catch (err) {
+    log.error("Copilot insights failed", err, { campaign_id: campaignId });
+    if (isAppError(err)) {
+      return NextResponse.json({ error: err.userMessage }, { status: 500 });
+    }
+    return NextResponse.json(
+      { error: "Insights generation failed" },
+      { status: 500 },
+    );
+  }
 }

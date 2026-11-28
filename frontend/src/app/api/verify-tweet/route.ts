@@ -1,68 +1,59 @@
+/**
+ * GET /api/verify-tweet?url=<tweetUrl>
+ *
+ * Verifies a public X/Twitter post URL using Twitter's free public oEmbed API
+ * first (extracting real tweet text + author without paid Twitter API keys).
+ * Falls back to Twitter API v2 if `TWITTER_BEARER_TOKEN` is configured and
+ * oEmbed fails.
+ */
 import { NextRequest, NextResponse } from "next/server";
+import { isSafePublicUrl } from "@/lib/agent/proof-fetchers";
 
-// ── Helpers ───────────────────────────────────────────────────────────────────
+export const runtime = "nodejs";
 
 function extractTweetId(url: string): string | null {
-  // Handles twitter.com and x.com, with or without username
   const m = url.match(/\/status\/(\d+)/);
   return m ? m[1] : null;
 }
 
-/**
- * Returns a Bearer Token for Twitter API v2 app-only access.
- * Priority:
- *  1. TWITTER_BEARER_TOKEN env var (direct, no round-trip)
- *  2. OAuth 2.0 client_credentials grant using TWITTER_CLIENT_ID + TWITTER_CLIENT_SECRET
- */
-async function getBearerToken(): Promise<string> {
-  if (process.env.TWITTER_BEARER_TOKEN) {
-    return process.env.TWITTER_BEARER_TOKEN;
+function isTwitterHost(rawUrl: string): boolean {
+  try {
+    const host = new URL(rawUrl).hostname.toLowerCase().replace(/^www\./, "");
+    return host === "x.com" || host === "twitter.com" || host === "mobile.twitter.com";
+  } catch {
+    return false;
   }
-
-  const id  = process.env.TWITTER_CLIENT_ID;
-  const sec = process.env.TWITTER_CLIENT_SECRET;
-  if (!id || !sec) {
-    throw new Error(
-      "Twitter not configured. Add TWITTER_BEARER_TOKEN (or TWITTER_CLIENT_ID + TWITTER_CLIENT_SECRET) to .env.local"
-    );
-  }
-
-  const creds = Buffer.from(`${id}:${sec}`).toString("base64");
-
-  const res = await fetch("https://api.twitter.com/oauth2/token", {
-    method: "POST",
-    headers: {
-      Authorization:  `Basic ${creds}`,
-      "Content-Type": "application/x-www-form-urlencoded",
-    },
-    body: "grant_type=client_credentials",
-  });
-
-  if (!res.ok) {
-    const text = await res.text();
-    throw new Error(`Twitter auth failed (${res.status}): ${text}`);
-  }
-
-  const json = await res.json();
-  return json.access_token as string;
 }
 
-// ── Route handler ─────────────────────────────────────────────────────────────
+function stripHtml(html: string): string {
+  return html
+    .replace(/<script[\s\S]*?<\/script>/gi, " ")
+    .replace(/<style[\s\S]*?<\/style>/gi, " ")
+    .replace(/<[^>]+>/g, " ")
+    .replace(/&amp;/g, "&")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'")
+    .replace(/&nbsp;/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
 
-/**
- * GET /api/verify-tweet?url=<tweetUrl>
- *
- * Returns:
- *   { valid: true,  tweet: { id, text, author_id, created_at } }
- *   { valid: false, error: string }
- *   { error: string } with status 400/500 on bad request / server error
- */
 export async function GET(req: NextRequest) {
   const { searchParams } = new URL(req.url);
   const tweetUrl = (searchParams.get("url") ?? "").trim();
 
   if (!tweetUrl) {
     return NextResponse.json({ error: "Missing ?url parameter" }, { status: 400 });
+  }
+
+  if (!isSafePublicUrl(tweetUrl) || !isTwitterHost(tweetUrl)) {
+    return NextResponse.json({
+      valid: false,
+      error:
+        "Invalid Twitter/X URL. Paste a public x.com or twitter.com status link.",
+    });
   }
 
   const tweetId = extractTweetId(tweetUrl);
@@ -74,61 +65,104 @@ export async function GET(req: NextRequest) {
     });
   }
 
+  // ── 1. Free public oEmbed first (no paid API key required) ────────────────
   try {
-    const token = await getBearerToken();
+    const oembedUrl = `https://publish.twitter.com/oembed?url=${encodeURIComponent(tweetUrl)}`;
+    const oembedRes = await fetch(oembedUrl, {
+      headers: { Accept: "application/json" },
+      signal: AbortSignal.timeout(6_000),
+    });
 
-    const apiRes = await fetch(
-      `https://api.twitter.com/2/tweets/${tweetId}?tweet.fields=text,author_id,created_at`,
-      { headers: { Authorization: `Bearer ${token}` } },
-    );
+    if (oembedRes.ok) {
+      const data = (await oembedRes.json()) as {
+        html?: string;
+        author_name?: string;
+        author_url?: string;
+      };
+      const text = data.html ? stripHtml(data.html) : "";
+      const authorHandleMatch = data.author_url?.match(
+        /(?:twitter\.com|x\.com)\/([A-Za-z0-9_]+)/i,
+      );
 
-    // Protected / deleted tweet
-    if (apiRes.status === 404) {
-      return NextResponse.json({
-        valid: false,
-        error: "Tweet not found. Make sure your account is public and the post hasn't been deleted.",
-      });
-    }
-
-    // 403 means the app's Twitter API tier doesn't support tweet lookup
-    // (free tier). Fall back to URL-format validation — the tweet ID and
-    // URL structure confirm it's a real Twitter/X post link.
-    if (apiRes.status === 403) {
       return NextResponse.json({
         valid: true,
-        tweet: null,
-        note: "URL verified — Twitter API tier doesn't support full tweet lookup",
+        source: "oembed",
+        tweet: {
+          id: tweetId,
+          text,
+          author_name: data.author_name ?? null,
+          author_handle: authorHandleMatch?.[1] ?? null,
+          author_url: data.author_url ?? null,
+        },
       });
     }
 
-    if (!apiRes.ok) {
-      const errJson = await apiRes.json().catch(() => ({}));
-      const detail  = (errJson as { detail?: string; title?: string }).detail
-                   ?? (errJson as { title?: string }).title;
-      // Unknown API error — fall back to URL validation rather than blocking the user
-      if (apiRes.status >= 400 && apiRes.status < 500) {
+    if (oembedRes.status === 404 || oembedRes.status === 403) {
+      // Only return not-found immediately if no Twitter v2 fallback token is configured
+      if (!process.env.TWITTER_BEARER_TOKEN) {
         return NextResponse.json({
-          valid: true,
-          tweet: null,
-          note: `URL verified (API error: ${detail ?? apiRes.status})`,
+          valid: false,
+          error:
+            "Tweet not found or private. Make sure your X account is public and the post exists.",
         });
       }
-      throw new Error(detail ?? `Twitter API returned ${apiRes.status}`);
     }
-
-    const body = await apiRes.json() as {
-      data?: { id: string; text: string; author_id: string; created_at: string };
-      errors?: { detail: string }[];
-    };
-
-    if (!body.data) {
-      const errMsg = body.errors?.[0]?.detail ?? "No tweet data returned";
-      return NextResponse.json({ valid: false, error: errMsg });
-    }
-
-    return NextResponse.json({ valid: true, tweet: body.data });
-  } catch (err: unknown) {
-    const msg = err instanceof Error ? err.message : "Verification failed";
-    return NextResponse.json({ error: msg }, { status: 500 });
+  } catch {
+    // Fall through to optional Twitter API v2 fallback
   }
+
+  // ── 2. Optional Twitter API v2 fallback when TWITTER_BEARER_TOKEN is set ──
+  const bearerToken = process.env.TWITTER_BEARER_TOKEN?.trim();
+  if (bearerToken) {
+    try {
+      const apiRes = await fetch(
+        `https://api.twitter.com/2/tweets/${tweetId}?tweet.fields=text,author_id,created_at`,
+        {
+          headers: { Authorization: `Bearer ${bearerToken}` },
+          signal: AbortSignal.timeout(6_000),
+        },
+      );
+
+      if (apiRes.status === 404) {
+        return NextResponse.json({
+          valid: false,
+          error:
+            "Tweet not found. Make sure your account is public and the post hasn't been deleted.",
+        });
+      }
+
+      if (apiRes.ok) {
+        const body = (await apiRes.json()) as {
+          data?: {
+            id: string;
+            text: string;
+            author_id: string;
+            created_at: string;
+          };
+          errors?: { detail: string }[];
+        };
+        if (body.data) {
+          return NextResponse.json({
+            valid: true,
+            source: "twitter_api_v2",
+            tweet: body.data,
+          });
+        }
+        return NextResponse.json({
+          valid: false,
+          error: body.errors?.[0]?.detail ?? "No tweet data returned",
+        });
+      }
+    } catch {
+      // Fall through to URL-format fallback
+    }
+  }
+
+  // ── 3. Graceful URL-format fallback if oEmbed was rate-limited ────────────
+  return NextResponse.json({
+    valid: true,
+    source: "url_format",
+    tweet: null,
+    note: "URL format verified — live tweet preview unavailable right now",
+  });
 }
